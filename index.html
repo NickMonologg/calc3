@@ -1,0 +1,1476 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><meta name="theme-color" content="#094085">
+<meta name="description" content="Прототип калькулятора видеоархива для проверки расчётов и оценки удобства.">
+<title>Калькулятор видеоархива — DSSL · Прототип</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23094085'/%3E%3Ctext x='32' y='44' text-anchor='middle' font-family='Arial' font-size='40' fill='white'%3ED%3C/text%3E%3C/svg%3E">
+<style>*{box-sizing:border-box}body{margin:0;background:#fff;color:#383838;font:16px/1.5 Arial,Helvetica,sans-serif}.masthead{border-top:4px solid #094085;border-bottom:1px solid #e5e5e5;background:#fff}.masthead-inner{max-width:1320px;margin:auto;padding:20px 32px;display:flex;align-items:center;justify-content:space-between;gap:20px}.brand{display:flex;align-items:center;color:#094085;font-size:29px;font-weight:800;letter-spacing:1px}.brand-divider{width:1px;height:26px;background:#dce3eb;margin:0 18px}.brand-detail{font-size:15px;font-weight:400;letter-spacing:0;color:#555}.badge{font-size:13px;padding:6px 12px;background:#edf3fa;color:#094085;border:1px solid #d3dfed;border-radius:3px}.page{max-width:1320px;margin:auto;padding:34px 32px 0}.intro{display:flex;align-items:center;justify-content:space-between;gap:24px;margin-bottom:22px}.eyebrow{margin:0 0 6px;font-size:12px;letter-spacing:1.4px;color:#777}h1{margin:0;font-size:30px;line-height:1.3;font-weight:500}.subtitle{margin:10px 0 0;color:#666}.original-link{flex-shrink:0;color:#094085;font-size:14px;text-underline-offset:4px}footer{font-size:12px;color:#777;border-top:1px solid #e5e5e5;margin-top:26px;padding:18px 0 26px}a:focus-visible,summary:focus-visible{outline:2px solid #094085;outline-offset:4px}@media(max-width:650px){.masthead-inner{padding:14px 16px;flex-wrap:wrap;gap:9px}.brand{font-size:25px}.brand-detail{font-size:13px}.brand-divider{margin:0 12px}.badge{font-size:12px}.page{padding:24px 16px 0}.intro{display:block}h1{font-size:26px}.subtitle{font-size:15px}.original-link{display:inline-block;margin-top:14px}}
+</style>
+</head><body>
+<header class="masthead"><div class="masthead-inner"><span class="brand">DSSL<span class="brand-divider"></span><span class="brand-detail">Калькулятор видеоархива</span></span><span class="badge">Прототип для верификации</span></div></header>
+<main class="page"><div class="intro"><div><p class="eyebrow">NEW CALC DSSL</p><h1>Калькулятор видеоархива</h1><p class="subtitle">Рассчитайте объём архива, срок хранения и необходимую ёмкость дисков.</p></div><a class="original-link" href="https://www.dssl.ru/integratoram/trassir-calc/" target="_blank" rel="noopener noreferrer">Калькулятор на dssl.ru</a></div>
+<div id="calculator-placeholder" role="status">Загрузка калькулятора…</div>
+<noscript>Для работы калькулятора включите JavaScript в браузере.</noscript>
+<footer>Демонстрационная версия · Основа: Console v1.0.6 · Не является официальным сервисом DSSL</footer>
+</main><script>/*
+ * DSSL — калькулятор видеоархива, демонстрация в Console v1.0.6.
+ * Страница: https://www.dssl.ru/integratoram/trassir-calc/
+ * Базовый index.html (без изменений): SHA-256 abced4d49369f3a54b98b845d0ae6b35cb2363cee5e54be17ccd2cc3e487aeff
+ * Код автономный: без eval, загрузчиков, библиотек и сетевых запросов.
+ * Отмена: window.DSSLArchiveDemo.restore() или обновление страницы.
+ */
+(() => {
+  'use strict';
+  const version = '1.0.6';
+  const hostId = 'dssl-archive-demo';
+  const current = window.DSSLArchiveDemo;
+  const initialState = current?.version ? current.getState() : null;
+  const original = document.getElementById('calculator-placeholder');
+  const nativeForm = original;
+  current?.restore?.({scroll:false});
+  const originalHash = location.hash;
+  const hiddenElements = [original];
+  const table = original.parentElement.querySelector(':scope > .el-table-wrapper');
+  if (table) hiddenElements.push(table);
+  const savedAttributes = hiddenElements.map(element => ({element, hidden:element.getAttribute('hidden'), style:element.getAttribute('style')}));
+  const controller = new AbortController();
+  const cleanup = [];
+  const nativeDocument = document;
+  const coreContainer = {};
+
+(function (root) {
+  'use strict';
+  // Встроенная таблица рекомендуемых битрейтов для известных сочетаний параметров.
+  // Для 567 сочетаний codec + resolution + FPS получены реальные значения.
+  // Для 189 сочетаний сервер возвращает []: в интерфейсе это явно отмечено.
+  const resolutions = {"32":[7680,4320],"16":[4608,3456],"r94179":[4000,3000],"r94180":[4000,3072],"r94181":[3072,3072],"r94182":[4096,2160],"r94183":[3840,2160],"r94184":[3072,2304],"r94185":[3072,2048],"r94186":[2560,2560],"r94187":[3072,1728],"r94188":[2560,2048],"r94189":[2592,1944],"r94190":[2560,1920],"r94191":[2688,1520],"r94192":[2048,2048],"r94193":[2560,1440],"r94194":[3012,1152],"r94195":[2048,1536],"r94196":[1920,1080],"r94197":[1600,1200],"r94198":[1280,1280],"r94199":[1280,960],"r94200":[1280,720],"r94201":[720,720],"r94202":[704,576],"r94203":[704,480],"r94204":[640,360],"r94205":[352,288]};
+  const resolutionLabels = {"32":"32 Мп · 7680×4320 (оценка)","16":"16 Мп · 4608×3456 (оценка)","r94179":"12 Мп · 4000×3000","r94180":"12 Мп · 4000×3072","r94181":"9 Мп · 3072×3072","r94182":"9 Мп · 4096×2160","r94183":"8 Мп · 3840×2160","r94184":"7 Мп · 3072×2304","r94185":"6 Мп · 3072×2048","r94186":"6 Мп · 2560×2560","r94187":"6 Мп · 3072×1728","r94188":"5 Мп · 2560×2048","r94189":"5 Мп · 2592×1944","r94190":"5 Мп · 2560×1920","r94191":"4 Мп · 2688×1520","r94192":"4 Мп · 2048×2048","r94193":"4 Мп · 2560×1440","r94194":"3 Мп · 3012×1152","r94195":"QXGA · 2048×1536","r94196":"2 Мп · Full HD · 1920×1080","r94197":"2 Мп · 1600×1200","r94198":"1,6 Мп · 1280×1280","r94199":"1,3 Мп · 1280×960","r94200":"1 Мп · HD · 1280×720","r94201":"0,5 Мп · 720×720","r94202":"4CIF · 704×576","r94203":"0,3 Мп · 704×480","r94204":"0,2 Мп · 640×360","r94205":"2CIF · 352×288"};
+  const legacyResolutionIds = {"1":"r94200","2":"r94196","3":"r94195","4":"r94193","5":"r94189","6":"r94185","8":"r94183","12":"r94179"};
+  const codecs = { 'H.264': true, 'H.264+': true, 'H.265': true, 'H.265+': true };
+  const scenes = { low: {label:'Низкая', factor:0.5}, medium: {label:'Средняя', factor:1}, high: {label:'Сложная', factor:2} };
+  const sceneFactor = g => scenes[g.scene ?? 'medium']?.factor ?? NaN;
+  const referenceBitrates = {"H.264":{"94196":{"25":4096,"20":3072,"15":2048,"30":4096,"12":2048,"10":1536,"1":1536},"94193":{"25":8192,"20":6144,"15":4096,"30":8192,"12":4096,"10":3072,"1":3072},"94200":{"25":2048,"20":1536,"15":1024,"30":2048,"12":1024,"10":768,"1":768},"94183":{"25":16384,"20":12288,"15":8192,"30":16384,"12":8192,"10":6144,"1":6144},"94189":{"25":9216,"20":6912,"15":4608,"30":9216,"12":4608,"10":3456,"1":3456},"94190":{"25":9216,"20":6912,"15":4608,"30":9216,"12":4608,"10":3456,"1":3456},"94185":{"25":10240,"20":7680,"15":7680,"30":10240,"12":5120,"10":5120,"1":3840},"94179":{"25":20480,"20":15360,"15":10240,"30":20480,"12":10240,"10":7680,"1":7680},"94180":{"25":20480,"20":15360,"15":10240,"30":20480,"12":10240,"10":7680,"1":7680},"94181":{"25":16384,"20":12288,"15":8192,"30":16384,"12":8192,"10":6144,"1":6144},"94182":{"25":15360,"20":11520,"15":7680,"30":15360,"12":7680,"10":5760,"1":5760},"94184":{"25":10240,"20":7680,"15":7680,"30":10240,"12":5120,"10":5120,"1":3840},"94186":{"25":10240,"20":7680,"15":7680,"30":10240,"12":5120,"10":5120,"1":3840},"94187":{"25":8192,"20":6144,"15":4096,"30":8192,"12":4096,"10":3072,"1":3072},"94188":{"25":8192,"20":6144,"15":4096,"30":8192,"12":4096,"10":3072,"1":3072},"94191":{"25":8192,"20":6144,"15":4096,"30":8192,"12":4096,"10":3072,"1":3072},"94192":{"25":8192,"20":6144,"15":4096,"30":8192,"12":4096,"10":3072,"1":3072},"94194":{"25":6144,"20":4608,"15":3072,"30":6144,"12":3072,"10":2304,"1":2304},"94195":{"25":6144,"20":4608,"15":3072,"30":6144,"12":3072,"10":2304,"1":2304},"94197":{"25":4096,"20":3072,"15":2048,"30":4096,"12":2048,"10":1536,"1":1536},"94198":{"25":2048,"20":1536,"15":1024,"30":2048,"12":1024,"10":768,"1":768},"94199":{"25":2048,"20":1536,"15":1024,"30":2048,"12":1024,"10":768,"1":768},"94201":{"25":2048,"20":1536,"15":1024,"30":2048,"12":1024,"10":768,"1":768},"94202":{"25":1024,"20":768,"15":512,"30":1024,"12":512,"10":384,"1":384},"94203":{"25":1024,"20":768,"15":512,"30":1024,"12":512,"10":384,"1":384},"94204":{"25":832,"20":576,"15":448,"30":832,"12":448,"10":288,"1":288},"94205":{"25":320,"20":192,"15":192,"30":320,"12":192,"10":128,"1":128}},"H.264+":{"94196":{"25":2048,"20":1856,"15":1440,"30":2048,"12":1440,"10":1136,"1":1136},"94193":{"25":4096,"20":3072,"15":2048,"30":4096,"12":2048,"10":1856,"1":1856},"94200":{"25":1440,"20":1136,"15":832,"30":1440,"12":832,"10":648,"1":648},"94183":{"25":8192,"20":6144,"15":4096,"30":8192,"12":4096,"10":3072,"1":3072},"94189":{"25":4608,"20":3456,"15":2304,"30":4608,"12":2304,"10":1856,"1":1856},"94190":{"25":4608,"20":3456,"15":2304,"30":4608,"12":2304,"10":1928,"1":1928},"94185":{"25":5120,"20":3840,"15":2560,"30":5120,"12":2560,"10":2000,"1":2000},"94179":{"25":10240,"20":7680,"15":5120,"30":10240,"12":5120,"10":3840,"1":3840},"94180":{"25":10240,"20":7680,"15":5120,"30":10240,"12":5120,"10":3840,"1":3840},"94181":{"25":8192,"20":6144,"15":4096,"30":8192,"12":4096,"10":3072,"1":3072},"94182":{"25":7680,"20":5760,"15":3840,"30":7680,"12":3840,"10":2880,"1":2880},"94186":{"25":5120,"20":3840,"15":2560,"30":5120,"12":2560,"10":2000,"1":2000},"94187":{"25":4096,"20":3072,"15":2048,"30":4096,"12":2048,"10":1856,"1":1856},"94188":{"25":4096,"20":3072,"15":2048,"30":4096,"12":2048,"10":1856,"1":1856},"94191":{"25":4096,"20":3072,"15":2048,"30":4096,"12":2048,"10":1856,"1":1856},"94195":{"25":3072,"20":2304,"15":1856,"30":3072,"12":1856,"10":1544,"1":1544},"94199":{"25":1440,"20":1136,"15":832,"30":1440,"12":832,"10":648,"1":648}},"H.265":{"94196":{"25":2048,"20":1536,"15":1024,"30":2048,"12":1024,"10":768,"1":768},"94193":{"25":4096,"20":3072,"15":2048,"30":4096,"12":2048,"10":1536,"1":1536},"94200":{"25":1024,"20":768,"15":512,"30":1024,"12":512,"10":384,"1":384},"94183":{"25":8192,"20":6144,"15":4096,"30":8192,"12":4096,"10":3072,"1":3072},"94189":{"25":4608,"20":3456,"15":2304,"30":4608,"12":2304,"10":1728,"1":1728},"94190":{"25":4608,"20":3456,"15":2304,"30":4608,"12":2304,"10":1728,"1":1728},"94185":{"25":5120,"20":3840,"15":2560,"30":5120,"12":2560,"10":1920,"1":1920},"94179":{"25":10240,"20":7680,"15":5120,"30":10240,"12":5120,"10":3840,"1":3840},"94180":{"25":10240,"20":7680,"15":5120,"30":10240,"12":5120,"10":3840,"1":3840},"94181":{"25":8192,"20":6144,"15":4096,"30":8192,"12":4096,"10":3072,"1":3072},"94182":{"25":7680,"20":5760,"15":3840,"30":7680,"12":3840,"10":2880,"1":2880},"94186":{"25":5120,"20":3840,"15":2560,"30":5120,"12":2560,"10":1920,"1":1920},"94187":{"25":4096,"20":3072,"15":2048,"30":4096,"12":2048,"10":1536,"1":1536},"94188":{"25":4096,"20":3072,"15":2048,"30":4096,"12":2048,"10":1536,"1":1536},"94191":{"25":4096,"20":3072,"15":2048,"30":4096,"12":2048,"10":1536,"1":1536},"94195":{"25":3072,"20":2304,"15":1536,"30":3072,"12":1536,"10":1152,"1":1152},"94199":{"25":1024,"20":768,"15":512,"30":1024,"12":512,"10":384,"1":384},"94202":{"25":704,"20":512,"15":384,"30":704,"12":384,"10":256,"1":256},"94204":{"25":576,"20":384,"15":320,"30":576,"12":320,"10":192,"1":192},"94205":{"25":320,"20":192,"15":192,"30":320,"12":192,"10":128,"1":128}},"H.265+":{"94196":{"25":1440,"20":1136,"15":832,"30":1440,"12":832,"10":648,"1":648},"94193":{"25":2048,"20":1856,"15":1440,"30":2048,"12":1440,"10":1136,"1":1136},"94200":{"25":832,"20":648,"15":464,"30":832,"12":464,"10":354,"1":354},"94183":{"25":4096,"20":3072,"15":2048,"30":4096,"12":2048,"10":1856,"1":1856},"94189":{"25":2304,"20":1928,"15":1544,"30":2304,"12":1544,"10":1250,"1":1250},"94190":{"25":2304,"20":1928,"15":1544,"30":2304,"12":1544,"10":1250,"1":1250},"94185":{"25":2560,"20":2000,"15":1648,"30":2560,"12":1648,"10":1364,"1":1364},"94179":{"25":5120,"20":3840,"15":2560,"30":5120,"12":2560,"10":1920,"1":1920},"94180":{"25":5120,"20":3840,"15":2560,"30":5120,"12":2560,"10":1920,"1":1920},"94181":{"25":4096,"20":3072,"15":2048,"30":4096,"12":2048,"10":1856,"1":1856},"94182":{"25":3840,"20":2880,"15":2000,"30":3840,"12":2000,"10":1778,"1":1778},"94186":{"25":2560,"20":2000,"15":1648,"30":2560,"12":1648,"10":1364,"1":1364},"94187":{"25":2048,"20":1856,"15":1440,"30":2048,"12":1440,"10":1136,"1":1136},"94188":{"25":2048,"20":1856,"15":1440,"30":2048,"12":1440,"10":1136,"1":1136},"94191":{"25":2048,"20":1856,"15":1440,"30":2048,"12":1440,"10":1136,"1":1136},"94195":{"25":1856,"20":1544,"15":1136,"30":1856,"12":1136,"10":908,"1":908},"94199":{"25":832,"20":648,"15":464,"30":832,"12":464,"10":354,"1":354}}};
+  // Прежняя формула применяется исключительно как явно маркированная оценка:
+  // Для некоторых сочетаний разрешения и кодека табличные значения отсутствуют,
+  // как и для дополнительных FPS (например, 5, 50, 60).
+  const codecRatios = { 'H.264':1, 'H.264+':0.7, 'H.265':0.5, 'H.265+':0.35 };
+  function bitrateSource(g) {
+    const referenceId = String(g.resolution || '').match(/^r(\d+)$/)?.[1];
+    if (!referenceId || !Object.hasOwn(codecs, g.codec)) return 'estimate';
+    return Number.isFinite(referenceBitrates[g.codec]?.[referenceId]?.[String(g.fps)]) ? 'table' : 'estimate';
+  }
+  function recommendedBitrateKbps(g) {
+    const referenceId = String(g.resolution || '').match(/^r(\d+)$/)?.[1];
+    const exact = referenceId ? referenceBitrates[g.codec]?.[referenceId]?.[String(g.fps)] : undefined;
+    const scene = sceneFactor(g);
+    if (Number.isFinite(exact) && scene > 0) return exact * scene;
+    const dimensions = resolutions[g.resolution];
+    const fps = numeric(g.fps);
+    const codec = codecRatios[g.codec];
+    if (!dimensions || !(fps > 0) || !(codec > 0) || !(scene > 0)) return NaN;
+    const raw = 4096 * dimensions[0] * dimensions[1] / (1920 * 1080) * fps / 25 * codec * scene;
+    return Math.max(64, Math.round(raw / 64) * 64);
+  }
+  // Единица поля — кбит/с для всех значений, включая малые потоки.
+  // Итоговый битрейт уже учитывает сцену: второй раз её не умножаем.
+  function bitrateKbps(g) {
+    return numeric(g.bitrate);
+  }
+  const raids = {
+    none: { min: 1, title: 'Без RAID', description: 'Полная ёмкость дисков. Отказоустойчивости нет.' },
+    '0': { min: 2, title: 'RAID 0', description: 'Данные распределяются между дисками без дублирования.' },
+    '1': { min: 2, title: 'RAID 1', description: 'Оба диска зеркальной пары хранят одну копию одних и тех же данных.' },
+    '5': { min: 3, title: 'RAID 5', description: 'Данные и блоки чётности распределяются по дискам группы.' },
+    '6': { min: 4, title: 'RAID 6', description: 'В каждой группе хранятся два независимых набора блоков чётности.' },
+    '50': {min:6,title:'RAID 50',description:'Данные распределяются между группами RAID 5.'},
+    '60': {min:8,title:'RAID 60',description:'Данные распределяются между группами RAID 6.'},
+    '10': { min: 4, title: 'RAID 10', description: 'Данные распределяются между зеркальными парами.' }
+  };
+  function numeric(value) {
+    const s = String(value ?? '').trim().replace(',', '.');
+    if (!/^\d+(?:\.\d*)?$/.test(s)) return NaN;
+    return Number(s);
+  }
+  // DSSL ordinary-disk policy: required nominal capacity = video / 0.95 + 2 GB.
+  // The fixed 2 GB applies once to the total storage in this calculator.
+  const ordinaryDiskPolicy = Object.freeze({fsPct:5, serviceTB:0.002});
+  function requiredStorageTB(videoTB, fsPct, serviceTB) {
+    return videoTB / (1 - fsPct / 100) + serviceTB;
+  }
+  function usableStorageTB(nominalTB, fsPct, serviceTB) {
+    return (nominalTB - serviceTB) * (1 - fsPct / 100);
+  }
+  function defaultGroup(id = 1) {
+    return {
+      id, name: 'Группа ' + id, count: '16', resolution: 'r94196', codec: 'H.265', fps: '25',
+      bitrate: '2048', scene: 'medium',
+      motion: false, activity: '25', audio: '0', retention: ''
+    };
+  }
+  function defaults() {
+    return {
+      version: 13, raidLayout:'auto', groupWidth:'8', project: '', mode: 'volume', days: '30', driveSize: '12', driveCount: '4', hddChoice:'', raid: 'none', raidEnabled: false,
+      hours: '24', reserve: '0', fs: String(ordinaryDiskPolicy.fsPct), service: String(ordinaryDiskPolicy.serviceTB), spare: false, readLoad: '10',
+      groups: [defaultGroup()]
+    };
+  }
+  function capacity(raid, count, size) {
+    if (!raids[raid] || count < raids[raid].min || !Number.isInteger(count)) return null;
+    if (raid === '1' && count !== 2) return null;
+    if (raid === '10' && count % 2) return null;
+    const equivalents = raid === '1' ? 1 : raid === '10' ? count / 2
+      : raid === '5' ? count - 1 : raid === '6' ? count - 2 : count;
+    return { tb: equivalents * size, equivalents };
+  }
+  function groupedCapacity(raid, count, disk, layout, width) {
+    if (raid === '50' || raid === '60') {
+      const parity = raid === '50' ? 1 : 2;
+      const minimum = parity + 2;
+      if (layout === 'single') return null;
+      let span = layout === 'fixed' ? Number(width) : Math.min(8, Math.floor(count / 2));
+      if (layout !== 'fixed') {
+        while (span >= minimum && count % span) span--;
+      }
+      if (!Number.isInteger(span) || span < minimum || count % span || count < 2 * span) return null;
+      const groups = count / span;
+      const equivalents = count - groups * parity;
+      return {tb:equivalents * disk,equivalents,groups,small:span,largeCount:0,step:1};
+    }
+    if (!layout || layout === 'single' || raid === 'none') {
+      const cap = capacity(raid, count, disk);
+      return cap && {...cap, groups:1, small:count, largeCount:0, step:1};
+    }
+    const fixed = layout === 'fixed';
+    const limit = fixed ? Number(width) : raid === '1' ? 2 : 8;
+    if (!Number.isInteger(limit) || limit < 1 || (fixed && count % limit)) return null;
+    const groups = Math.ceil(count / limit);
+    const step = raid === '10' ? 2 : 1;
+    if (!groups || count % step) return null;
+    const units = count / step;
+    const small = Math.floor(units / groups) * step;
+    const largeCount = units % groups;
+    const lower = capacity(raid, small, disk);
+    const upper = largeCount ? capacity(raid, small + step, disk) : lower;
+    if (!lower || !upper) return null;
+    const equivalents = lower.equivalents * (groups-largeCount) + upper.equivalents * largeCount;
+    return {tb:equivalents * disk, equivalents, groups, small, largeCount, step};
+  }
+  // Choose the fewest disks first; among equally sized arrays choose the least nominal TB.
+  // Capacity-only guidance: availability and device compatibility are NOT checked.
+  const standardDriveSizesTB = Object.freeze([1,2,4,6,8,10,12,14,16,18,20,22,24]);
+  // Actual surveillance-drive product families as of 2026. Compatibility with a specific NVR is not inferred.
+  const verifiedHddFamilies = Object.freeze({"1":"WD Purple","2":"Seagate SkyHawk","4":"Seagate SkyHawk","6":"Seagate SkyHawk","8":"Seagate SkyHawk AI","10":"Seagate SkyHawk AI","12":"Seagate SkyHawk AI","14":"WD Purple Pro","16":"Seagate SkyHawk AI","18":"WD Purple Pro","20":"Seagate SkyHawk AI","22":"WD Purple Pro","24":"WD Purple Pro"});
+  function recommendHddOptions(targetTB, fsPct, serviceTB, limit = 2) {
+    if (!Number.isFinite(targetTB) || targetTB < 0 || !Number.isFinite(fsPct) || fsPct < 0 || fsPct >= 100 || !Number.isFinite(serviceTB) || serviceTB < 0) return [];
+    const raw = requiredStorageTB(targetTB, fsPct, serviceTB);
+    const minCount = Math.max(1, Math.ceil(raw / standardDriveSizesTB.at(-1) - 1e-10));
+    const options = [];
+    for (let count = minCount; count <= 10000 && count < minCount + 8; count++) {
+      const disk = standardDriveSizesTB.find(capacity => count * capacity + 1e-10 >= raw);
+      if (!disk) continue;
+      const installedTB = count * disk;
+      // Avoid pointless alternatives, e.g. 1×1 TB vs 2×1 TB for a 0.5 TB archive.
+      if (options.length && installedTB > options[0].installedTB * 1.5 + 1e-10) continue;
+      options.push({disk,activeCount:count,totalCount:count,installedTB,
+        availableTB:usableStorageTB(installedTB,fsPct,serviceTB), family:verifiedHddFamilies[disk]});
+      if (options.length >= limit) break;
+    }
+    return options;
+  }
+  function recommendHdd(targetTB, fsPct, serviceTB, raidType = 'none', spare = 0, layout = 'single', width = 8) {
+    if (!Number.isFinite(targetTB) || targetTB < 0 || !Number.isFinite(fsPct) || fsPct < 0 || fsPct >= 100 || !Number.isFinite(serviceTB) || serviceTB < 0 || !Object.hasOwn(raids,raidType)) return null;
+    const requiredRawTB = requiredStorageTB(targetTB, fsPct, serviceTB);
+    const EPS = 1e-10;
+    const options = [];
+    for (const disk of standardDriveSizesTB) {
+      const units = Math.max(1, Math.ceil(requiredRawTB / disk - EPS));
+      let workingCount = Math.max(units, raids[raidType].min);
+      for (; workingCount <= 10000; workingCount++) {
+        const cap = groupedCapacity(raidType, workingCount, disk, layout, width);
+        if (cap && usableStorageTB(cap.tb,fsPct,serviceTB) + EPS >= targetTB) break;
+        if (raidType === '1' && layout === 'single') break;
+      }
+      const cap = groupedCapacity(raidType, workingCount, disk, layout, width);
+      if (workingCount > 10000 || !cap || usableStorageTB(cap.tb,fsPct,serviceTB) + EPS < targetTB) continue;
+      options.push({disk, activeCount:workingCount, totalCount:workingCount+spare, installedTB:(workingCount+spare)*disk});
+    }
+    options.sort((a,b) => a.totalCount - b.totalCount || a.installedTB - b.installedTB || a.disk - b.disk);
+    return options[0] ?? null;
+  }
+  function calculate(s) {
+    const errors = {};
+    function number(value, key, min, max, integer = false) {
+      const n = numeric(value);
+      if (!Number.isFinite(n) || n < min || n > max || (integer && !Number.isInteger(n))) {
+        errors[key] = integer ? `Введите целое число от ${min} до ${max}` : `Введите число от ${min} до ${max}`;
+      }
+      return n;
+    }
+    if (!['volume', 'retention'].includes(s.mode)) errors.mode = 'Выберите режим расчёта';
+    const effectiveRaid = s.raidEnabled === true ? s.raid : 'none';
+    if (effectiveRaid !== 'none' && s.raidLayout === 'fixed' &&
+        (!capacity(effectiveRaid === '50' ? '5' : effectiveRaid === '60' ? '6' : effectiveRaid, Number(s.groupWidth), 1) || Number(s.groupWidth) > 10000)) {
+      return {valid:false, errors:{storage:'Укажите допустимое число дисков в группе для выбранного уровня RAID.'}};
+    }
+    const days = s.mode === 'volume' ? number(s.days, 'days', 1, 3650, true) : 30;
+    const hours = number(s.hours ?? s.groups?.[0]?.hours ?? '24', 'hours', 0, 24);
+    const disk = number(s.driveSize, 'driveSize', 0.001, 1000);
+    const reserve = number(s.reserve, 'reserve', 0, 100);
+    const fs = number(s.fs, 'fs', 0, 50);
+    const service = number(s.service, 'service', 0, 10000);
+    const readLoad = number(s.readLoad, 'readLoad', 0, 1000);
+    if (!(effectiveRaid in raids)) errors.raid = 'Выберите тип массива';
+    if (!Array.isArray(s.groups) || !s.groups.length || s.groups.length > 50) {
+      return { valid: false, errors };
+    }
+    let cameras = 0, streamMbps = 0, dailyTB = 0, archiveTB = 0;
+    const groupResults = s.groups.map((g, index) => {
+      const key = 'g.' + g.id + '.';
+      const count = number(g.count, key + 'count', 1, 10000, true);
+      number(g.fps, key + 'fps', 1, 120);
+      const activity = g.motion ? number(g.activity, key + 'activity', 0, 100) / 100 : 1;
+      const audio = number(g.audio, key + 'audio', 0, 1536);
+      const enteredBitrate = number(g.bitrate, key + 'bitrate', 0.001, 1000000);
+      if (!Object.hasOwn(scenes, g.scene ?? 'medium')) errors[key + 'scene'] = 'Выберите сложность сцены';
+      const rate = enteredBitrate / 1000;
+      if (String(g.bitrate ?? '').trim() === '') errors[key + 'bitrate'] = 'Введите битрейт или выберите сложность сцены для автоматического значения.';
+      const groupDays = s.mode === 'volume' && g.retention !== ''
+        ? number(g.retention, key + 'retention', 1, 3650, true) : days;
+      const fullMbps = count * (rate + audio / 1000);
+      // Decimal disk units: Mbps * 1e6 / 8 * 3600 * hours / 1e12.
+      const daily = fullMbps * hours * 3600 / 8e6 * activity;
+      cameras += count;
+      streamMbps += fullMbps;
+      dailyTB += daily;
+      archiveTB += daily * groupDays;
+      return { id: g.id, index, name: String(g.name || 'Группа ' + (index + 1)), count, bitrate: rate, bitrateKbps: rate * 1000, scene: g.scene ?? 'medium',
+        audio, fullMbps, dailyTB: daily, days: groupDays, archiveTB: daily * groupDays, hours, activity };
+    });
+    if (Object.keys(errors).length) return { valid: false, errors };
+    if (dailyTB <= 0) return { valid: false, errors: { groups: 'Нет записи: задайте время записи и долю активности хотя бы для одной группы.' } };
+    const targetTB = archiveTB * (1 + reserve / 100);
+    const spare = s.raidEnabled === true && effectiveRaid !== 'none' && effectiveRaid !== '0' && s.spare ? 1 : 0;
+    let activeCount, totalCount, cap, availableTB;
+    if (s.mode === 'volume') {
+      const requestedCount = effectiveRaid === 'none' && Number.isInteger(s.preferredDriveCount) && s.preferredDriveCount >= 1 && s.preferredDriveCount <= 10000 ? s.preferredDriveCount : null;
+      for (let n = requestedCount ?? raids[effectiveRaid].min; n <= 10000; n++) {
+        const candidate = groupedCapacity(effectiveRaid, n, disk, s.raidLayout, s.groupWidth);
+        if (!candidate) continue;
+        const available = usableStorageTB(candidate.tb,fs,service);
+        if (available + 1e-10 >= targetTB) {
+          activeCount = n; totalCount = n + spare; cap = candidate; availableTB = available; break;
+        }
+        if (effectiveRaid === '1' && s.raidLayout === 'single') break;
+      }
+      if (!cap) return { valid: false, targetTB, errors: { storage: effectiveRaid === '1' && s.raidLayout === 'single'
+        ? 'RAID 1 из двух дисков не вмещает архив. Выберите другой уровень RAID.'
+        : 'Для этого архива требуется более 10 000 дисков. Проверьте исходные данные.' } };
+    } else {
+      totalCount = number(s.driveCount, 'driveCount', 1, 10000, true);
+      if (errors.driveCount) return { valid: false, errors };
+      activeCount = totalCount - spare;
+      cap = groupedCapacity(effectiveRaid, activeCount, disk, s.raidLayout, s.groupWidth);
+      if (!cap && (effectiveRaid === '50' || effectiveRaid === '60')) return {valid:false, errors:{driveCount:'Для RAID ' + effectiveRaid + ' нужны минимум две одинаковые группы по ' + (effectiveRaid === '50' ? '3' : '4') + ' диска или больше. Проверьте количество дисков и размер групп.'}};
+      if (!cap && s.raidLayout === 'fixed') return {valid:false,errors:{driveCount:`Для групп по ${Number(s.groupWidth)} укажите число рабочих дисков, кратное ${Number(s.groupWidth)}.`}};
+      if (!cap && effectiveRaid === '1' && s.raidLayout === 'auto') return {valid:false,errors:{driveCount:'Для зеркальных пар укажите чётное число рабочих дисков.'}};
+      if (!cap) return { valid: false, errors: { driveCount: effectiveRaid === '1'
+        ? `Для RAID 1 нужно ровно ${2 + spare} диска${spare ? ', включая горячий резерв' : ''}.`
+        : effectiveRaid === '10' ? `Для RAID 10 нужно минимум ${4 + spare} диска${spare ? ', включая резерв' : ''}, с чётным числом рабочих дисков.`
+        : `Для ${raids[effectiveRaid].title} нужно минимум ${raids[effectiveRaid].min + spare} диска${spare ? ', включая резерв' : ''}.` } };
+      availableTB = usableStorageTB(cap.tb,fs,service);
+      if (availableTB <= 0) return { valid: false, errors: { service: 'Служебный объём занимает всё доступное место.' } };
+    }
+    const retentionDays = availableTB / (dailyTB * (1 + reserve / 100));
+    const plannedDays = s.mode === 'retention' ? Math.floor(retentionDays + 1e-10) : days;
+    const videoTB = s.mode === 'retention' ? dailyTB * (plannedDays < 1 ? retentionDays : plannedDays) : archiveTB;
+    const plannedTB = videoTB * (1 + reserve / 100);
+    const requiredBeforeFsTB = requiredStorageTB(plannedTB,fs,service);
+    const annualWriteTB = dailyTB * 365 / cap.equivalents;
+    const annualReadTB = dailyTB * 365 * readLoad / 100 / activeCount;
+    const annualLoadTB = annualWriteTB + annualReadTB;
+    const mixedDays = s.mode === 'volume' && new Set(groupResults.map(g => g.days)).size > 1;
+    const warnings = [];
+
+    if (s.mode === 'retention' && plannedDays < 1) warnings.push('Этой ёмкости не хватает на один полный день с выбранным запасом.');
+    return { valid: true, errors, cameras, streamMbps, dailyTB, archiveTB, targetTB, groupResults,
+      layout:cap, totalCount, activeCount, spare, disk, installedTB: totalCount * disk, raidTB: cap.tb,
+      redundancyTB: activeCount * disk - cap.tb, fsTB: (cap.tb - service) * fs / 100, serviceTB: service,
+      availableTB, reserve, fsPct: fs, retentionDays, plannedDays, videoTB, plannedTB, requiredBeforeFsTB,
+      annualWriteTB, annualReadTB, annualLoadTB, mixedDays, warnings,
+      raidType: effectiveRaid, raidActive: s.raidEnabled === true && effectiveRaid !== 'none',
+      motion: s.groups.some(g => g.motion),
+      loadNote: 'Оценка для равномерной записи и полного RAID-страйпа. Перестроение RAID, случайные операции и служебный I/O не учтены.' };
+  }
+  const api = { ordinaryDiskPolicy, requiredStorageTB, usableStorageTB, scenes, sceneFactor, bitrateKbps, bitrateSource, recommendedBitrateKbps, resolutions, resolutionLabels, legacyResolutionIds, codecs, raids, standardDriveSizesTB, verifiedHddFamilies, recommendHdd, recommendHddOptions, numeric, defaultGroup, defaults, capacity, calculate };
+  root.ArchiveCalculator = api;
+})(coreContainer);
+
+
+  const C = coreContainer.ArchiveCalculator;
+  const host = document.createElement('section');
+  host.id = hostId;
+  host.setAttribute('aria-label','Калькулятор видеоархива');
+  host.setAttribute('data-version',version);
+  host.style.cssText = 'display:block;width:100%;min-width:0;';
+  const root = host.attachShadow({mode:'open'});
+  const style = document.createElement('style');
+  style.textContent = ":host{--blue:#094085;--blue-light:#edf3fa;--ink:#383838;--muted:#777;--line:#e5e5e5;display:block;min-width:0;width:100%;font:14px/1.5 Ubuntu,Arial,Helvetica,sans-serif;color:var(--ink);background:#fff;container-type:inline-size;color-scheme:light;scroll-margin-top:76px}\n*,*::before,*::after{box-sizing:border-box} [hidden]{display:none!important}button,input,select,textarea{font:inherit;color:inherit}button{cursor:pointer}button:disabled{cursor:default;opacity:.45}button,input,select,textarea{border-radius:2px}button{transition:background .15s,border-color .15s}input,select,textarea{min-width:0;max-width:100%;background:#fff}a{color:var(--blue)}h2,h3,p{margin:0}h2{font-size:20px;line-height:1.3;font-weight:500}h3{font-size:20px;font-weight:500}svg{display:inline-block;flex-shrink:0}.svg-defs{position:absolute;width:0;height:0;overflow:hidden}.icon{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;vertical-align:middle}.icon.small{width:17px;height:17px}.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}button:focus-visible,summary:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--blue);outline-offset:3px}input:focus,select:focus,textarea:focus{border-color:var(--blue)}.app-shell{width:100%;padding:0}.topbar{display:none}#calculator{padding:0}.demo-toolbar{display:flex;align-items:end;justify-content:space-between;gap:16px;margin-bottom:22px}.project-field{display:flex;flex:1;max-width:460px}.demo-tools{display:flex;gap:14px;align-items:center;flex-shrink:0}.text-button{padding:6px 0;border:0;background:none;color:var(--blue);font-size:13px}.text-button:hover{text-decoration:underline}.demo-footer{display:flex;justify-content:flex-end;margin:18px 0 0;padding:10px 0;border-top:1px solid var(--line)}\n.mode-bar{display:flex;border-bottom:1px solid var(--line);gap:24px;margin-bottom:24px}.mode-tab{display:flex;align-items:center;justify-content:center;gap:9px;padding:12px 2px 14px;border:0;border-bottom:3px solid transparent;margin-bottom:-1px;background:none;color:#777;font-size:16px;font-weight:500}.mode-tab.active{border-bottom-color:var(--blue);color:var(--blue)}.mode-tab:hover{color:var(--blue)}.workspace{display:grid;grid-template-columns:minmax(0,1fr) 292px;align-items:start;gap:22px}.workspace>*{min-width:0}.settings-column{display:flex;flex-direction:column;gap:22px}.results-column{min-width:0;position:sticky;top:20px}.results-column[data-scroll-follow]{position:relative;top:0;translate:0 var(--result-offset,0px)}.panel{padding:22px;border:1px solid var(--line);background:#fff;min-width:0}.section-heading{display:flex;align-items:center;gap:11px;margin-bottom:20px}.section-heading p{font-size:13px;color:var(--muted)}.section-heading>div:nth-child(2){min-width:0}.heading-icon{display:flex;align-items:center;justify-content:center;color:var(--blue)}.count-badge{margin-left:auto;font-size:12px;color:var(--muted);white-space:nowrap}.camera-heading{gap:9px}.camera-heading>div:nth-child(2){flex:1}.period-controls{display:flex;align-items:center;gap:14px;flex-wrap:wrap}.days-control{display:flex;align-items:center;justify-content:center;gap:7px;min-width:114px;height:42px;padding:0 10px;border:1px solid #d8d8d8;border-radius:2px;background:#fafafa}.days-control:focus-within{border-color:var(--blue)}.days-control:has(input[aria-invalid=true]){border-color:#b32c39}.days-control input{field-sizing:content;min-width:1ch;max-width:4.25ch;padding:0;border:0;background:transparent;text-align:center;font-size:26px;font-weight:500;line-height:1;font-variant-numeric:tabular-nums;color:var(--blue)}.days-control input:focus-visible{outline:none}.days-control span{font-size:13px;line-height:1;color:var(--muted)}.presets{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.presets button{height:35px;min-width:36px;border:1px solid var(--line);background:#fff;color:#555;padding:4px 9px;font-size:13px}#period-volume .presets button{width:42px;height:42px;padding:0;font-variant-numeric:tabular-nums}\n.presets button:hover,.presets button.selected{border-color:var(--blue);background:var(--blue-light);color:var(--blue)}.reserve-presets{justify-content:flex-start;gap:6px;margin-top:8px}.reserve-presets button{width:43px;height:32px;padding:0;font-size:12px}.grid{display:grid;gap:14px;min-width:0}.grid.two,.grid.four{grid-template-columns:repeat(2,minmax(0,1fr))}.grid.three{grid-template-columns:repeat(2,minmax(0,1fr))}.spaced{margin-top:18px}.period-options{border-top:1px solid var(--line);padding-top:18px}.field{display:flex;flex-direction:column;gap:7px;font-size:13px;color:#555;min-width:0}.field-title{display:block}.field input,.field select{width:100%}.field>input,.field>select,.input-unit{border:1px solid #d8d8d8;min-height:42px;background:#fff}.field>input,.field>select{height:42px;padding:0 10px;font-size:14px}.field select{padding-right:4px}.field small,.small-note,.motion-hint{font-size:12px;line-height:1.5;color:var(--muted)}.input-unit{display:flex;align-items:center;min-width:0;overflow:hidden}.input-unit:focus-within{border-color:var(--blue)}.input-unit>input{flex:1;min-width:0;width:0;height:40px;border:0;padding:8px 10px;outline-offset:-3px;font-size:14px}.input-unit>span{flex-shrink:0;padding:0 10px 0 2px;font-size:12px;color:var(--muted)}.capacity-preview{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0 0;border-top:1px solid var(--line)}.capacity-preview>span{font-size:12px;color:var(--muted)}.capacity-preview strong{font-size:20px;font-weight:500;color:var(--blue)}.field-error,.group-errors p{color:#b32c39;font-size:12px;margin-top:6px}.field-error:empty,.group-errors:empty{display:none}[aria-invalid=true]{border-color:#b32c39!important}\n.group{border:1px solid var(--line);margin-top:16px;min-width:0;background:#fff}.group:first-child{margin-top:0}.group-header{display:flex;align-items:center;gap:4px;background:#f7f7f7;padding:10px 9px;border-bottom:1px solid var(--line)}.group-name{border:0;min-width:0;flex:1;padding:5px;font-size:15px;font-weight:500;background:transparent}.group-dot,.group-total{display:none}.icon-button{display:inline-flex;align-items:center;justify-content:center;min-width:30px;min-height:32px;border:0;background:transparent;color:#777;padding:5px}.icon-button:hover{color:var(--blue);background:#ebeff4}.icon-button.delete:hover{color:#b32c39;background:#fbeff1}.collapse-group{color:var(--blue)}.group-fields{padding:17px 16px 0}.stepper{display:grid;grid-template-columns:40px minmax(0,1fr) 40px;height:42px;border:1px solid #d8d8d8;border-radius:2px}\n.stepper:focus-within{border-color:var(--blue)}\n.stepper:has(input[aria-invalid=true]){border-color:#b32c39}\n.stepper button{display:grid;place-items:center;padding:0;border:0;border-radius:0;background:#f7f8fa;color:var(--blue)}\n.stepper button:first-child{border-inline-end:1px solid var(--line)}\n.stepper button:last-child{border-inline-start:1px solid var(--line)}\n.stepper button:hover{background:var(--blue-light)}\n.stepper button:focus-visible{outline-offset:-3px}\n.stepper input{width:100%;min-width:0;border:0;border-radius:0;padding:0 4px;text-align:center;font-size:14px;font-variant-numeric:tabular-nums}\n.stepper input:focus-visible{outline:none}.stepper .icon{width:14px;height:14px}.bitrate-row{padding:16px}.advanced{border-top:1px solid var(--line);margin:0 16px}.advanced>summary{display:flex;align-items:center;justify-content:space-between;cursor:pointer;padding:12px 0;list-style:none;font-size:13px;color:var(--blue)}summary::-webkit-details-marker{display:none}.advanced[open]>summary .icon{transform:rotate(180deg)}.advanced-body{padding:0 0 16px}.switch-label{display:flex;align-items:center;gap:10px;margin-top:16px;font-size:13px;cursor:pointer}.switch-label input{accent-color:var(--blue);width:17px;height:17px;margin:0;flex-shrink:0}.switch{display:none}.switch-label small{display:block;font-size:12px;color:var(--muted);margin-top:3px}.motion-controls{padding-top:14px}.motion-hint{margin-top:7px}.small-note{margin-top:7px}.group-errors{padding:0 16px 12px}.group-errors:empty{padding:0}.collapsed-summary{display:none;padding:13px 16px;color:var(--muted);font-size:12px}.is-collapsed>.group-fields,.is-collapsed>.bitrate-row,.is-collapsed>.advanced{display:none}.is-collapsed>.collapsed-summary{display:block}.is-collapsed .collapse-group{transform:rotate(-90deg)}.add-group{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;margin-top:16px;min-height:42px;padding:10px 12px;background:#fff;border:1px solid var(--blue);color:var(--blue);font-size:14px}.add-group:hover{background:var(--blue-light)}\n.result-card{border:1px solid var(--line);border-top:3px solid var(--blue);padding:20px;background:#f6f8fa;min-width:0}.result-top{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:22px}.result-eyebrow{font-size:11px;letter-spacing:.7px;color:#777}.result-chip{padding:3px 6px;font-size:11px;background:#eaf0f7;color:var(--blue)}.result-label{font-size:15px;margin-bottom:7px}.result-value{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;color:var(--blue);font-variant-numeric:tabular-nums;line-height:1.15}.result-value>span:first-child{font-size:45px;font-weight:500;letter-spacing:-1.5px;overflow-wrap:anywhere}.result-value>span:last-child{font-size:22px;font-weight:400}.result-value>#result-number.is-volume-number{font-weight:500;-webkit-text-stroke:0.3px currentColor}.result-value.small-number>span:first-child{font-size:34px}.result-value.tiny-number>span:first-child{font-size:27px}.result-sub,.ordinary-disk-caption{font-size:12px;color:#777;margin-top:7px;line-height:1.5}.ordinary-disk-caption{margin-bottom:18px}.disk-recommendation{display:flex;align-items:flex-start;gap:10px;padding:16px 0;margin-top:18px;border-top:1px solid var(--line)}.disk-icon{color:var(--blue);padding-top:3px}.disk-icon .icon{width:25px;height:25px}.disk-recommendation>div:last-child{min-width:0}.disk-recommendation span{display:block;font-size:12px;color:var(--muted);margin-bottom:5px}.disk-recommendation strong{display:block;font-weight:500;font-size:23px;color:var(--ink)}.disk-recommendation small{display:block;font-size:11px;line-height:1.6;color:var(--muted);margin-top:6px}.hdd-choice-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:16px}.hdd-choice{min-width:0;padding:10px 6px;text-align:left;border:1px solid #d8d8d8;background:#fff}.hdd-choice.active{border-color:var(--blue);background:var(--blue-light)}.hdd-choice strong{display:block;font-size:14px;font-weight:500;color:var(--blue)}.retention-storage-line{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:16px 0;font-size:12px}.retention-storage-line strong{font-size:16px;font-weight:500;color:var(--blue)}.result-details{border-top:1px solid var(--line);margin:0 0 18px}.result-details>summary{display:flex;align-items:center;justify-content:space-between;gap:8px;cursor:pointer;list-style:none;padding-top:12px;color:var(--blue);font-size:12px}.result-details[open]>summary .icon{transform:rotate(180deg)}.storage-details-simple dl{margin:14px 0}.storage-details-simple dl>div{display:flex;align-items:baseline;justify-content:space-between;gap:10px;padding:7px 0;border-bottom:1px solid var(--line);font-size:11px}.storage-details-simple dt{color:var(--muted)}.storage-details-simple dd{margin:0;white-space:nowrap}.result-actions{display:flex;gap:15px;flex-wrap:wrap;margin:14px 0 0}.result-actions button{display:flex;align-items:center;gap:5px;border:0;background:none;color:var(--blue);font-size:12px;padding:0}.result-actions button:hover{text-decoration:underline}.result-main-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.copy-result{display:flex;align-items:center;justify-content:center;gap:6px;min-height:41px;padding:9px 7px;background:var(--blue);border:1px solid var(--blue);color:#fff;font-size:12px}.copy-result:hover{background:#0d529f}.copy-result .icon{width:15px;height:15px}.save-history{color:var(--blue);background:#fff}.save-history:hover{background:var(--blue-light)}.reset-calculation{display:flex;align-items:center;justify-content:center;gap:6px;background:none;border:0;color:#777;font-size:12px;width:100%;padding:12px 0 0}.reset-calculation:hover{color:var(--blue)}#result-invalid{padding:9px 0 22px}#result-invalid>.icon{color:var(--blue);margin-bottom:12px}#result-invalid h3{font-size:20px;margin-bottom:7px}#result-invalid p{font-size:13px;color:var(--muted);line-height:1.6}.start-groups-btn{margin-top:16px;min-height:38px;padding:8px 13px;background:var(--blue);color:#fff;border:1px solid var(--blue);font-size:13px}.warnings:empty{display:none}.warning{font-size:12px;color:#965b0a;background:#fff8ed;border:1px solid #eed9b4;padding:10px;margin:10px 0}\n.codec-panel,.overview-panel,.history-panel{margin-top:22px}.codec-collapse-summary{display:flex;align-items:center;gap:11px;cursor:pointer;list-style:none}.codec-summary-text{display:flex;flex-direction:column;gap:3px;flex:1}.codec-summary-text strong{font-size:18px;font-weight:500}.codec-summary-text small{font-size:12px;color:var(--muted)}.codec-panel[open] .codec-arrow{transform:rotate(180deg)}.codec-context-detail{font-size:13px;color:var(--muted);margin:18px 0 12px}.table-scroll{max-width:100%;overflow-x:auto}table{width:100%;border-collapse:collapse;text-align:left;font-size:12px}th,td{padding:12px 9px;border-bottom:1px solid var(--line);vertical-align:middle}th{font-weight:500;background:#f6f6f6;color:#555}td small{display:block;color:var(--muted);font-size:11px;margin-top:3px}tr:last-child td{border-bottom:0}.codec-table{min-width:480px}.codec-table .codec-group-gap td{height:18px;padding:0;border:0;background:transparent}.codec-table .selected-codec{background:#edf3fa}.codec-table td strong{color:var(--blue)}.overview-heading{display:flex;align-items:start;justify-content:space-between;gap:16px;margin-bottom:16px}.overview-heading p{font-size:12px;color:var(--muted);margin-top:6px}.overview-tools{display:flex;align-items:end;gap:10px;flex-shrink:0}.overview-tools label{display:flex;flex-direction:column;gap:4px;font-size:11px;color:var(--muted)}.overview-tools select{font-size:12px;min-height:35px;border:1px solid #d8d8d8;padding:6px}.overview-export,.history-clear{min-height:35px;border:1px solid #d8d8d8;background:#fff;font-size:12px;padding:6px 10px;color:var(--blue)}.overview-export:hover,.history-clear:hover{background:var(--blue-light);border-color:var(--blue)}.overview-facts{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;font-size:12px;color:var(--muted);margin-bottom:14px}.overview-table{min-width:760px}.overview-table th,.overview-table td{padding:13px 10px}.overview-camera{font-weight:500}.table-group-jump{border:0;background:none;color:var(--blue);font-weight:500;padding:0;text-align:left}.table-group-jump:hover{text-decoration:underline}.overview-archive strong{font-weight:500;color:var(--blue);white-space:nowrap}.overview-share{min-width:70px}.overview-share strong{font-size:12px;font-weight:500}.overview-share-track{display:block;height:3px;background:#e4e9ef;margin-top:5px}.overview-share-track i{display:block;height:100%;background:var(--blue)}.overview-caption,.overview-mobile-hint{font-size:11px;color:var(--muted);margin-top:13px}.overview-mobile-hint{display:none}.history-body{display:flow-root}.history-heading>div:nth-child(2){flex:1}.history-tools{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:15px}.history-tools p{font-size:12px;color:var(--muted)}.history-tool-buttons{display:flex;gap:8px;flex-wrap:wrap}.history-empty{padding:22px 14px;background:#fafafa;border:1px dashed #ddd;text-align:center;color:var(--muted);font-size:13px}.history-table{min-width:690px}.history-date{color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}.history-actions{display:flex;gap:7px;flex-wrap:wrap}.history-actions button{font-size:11px;padding:5px 8px;background:#fff;border:1px solid #d8d8d8;color:var(--blue)}.history-actions .history-delete{color:#a53b49}.history-actions button:hover{background:var(--blue-light)}\n.print-report{display:none}.toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);z-index:2147483001;max-width:calc(100vw - 28px);width:max-content;display:flex;align-items:center;gap:16px;padding:13px 18px;background:#383838;color:white;font-size:13px;opacity:0;pointer-events:none;transition:opacity .2s}.toast.is-visible{opacity:1;pointer-events:auto}.toast button{border:0;background:none;color:#a9cffa;padding:0;text-decoration:underline}dialog{max-width:calc(100vw - 28px);width:600px;max-height:85vh;border:1px solid #ddd;border-top:3px solid var(--blue);padding:24px;color:var(--ink);background:#fff;overflow:auto}dialog::backdrop{background:#0005}.dialog-heading,.confirm-dialog-top{display:flex;align-items:center;justify-content:space-between;gap:12px}.dialog-heading h2{font-size:20px}.dialog-heading+p{font-size:13px;color:var(--muted);margin:10px 0}dialog textarea{width:100%;height:320px;resize:vertical;padding:12px;border:1px solid #d8d8d8;font-size:12px;line-height:1.7}.confirm-dialog{width:430px}.confirm-dialog-symbol{color:var(--blue)}.confirm-dialog h2{margin:16px 0 10px}.confirm-dialog p{font-size:14px;color:var(--muted);line-height:1.6}.confirm-dialog-summary{display:flex;justify-content:space-between;background:#f5f7fa;padding:12px;margin-top:18px;font-size:13px}.confirm-dialog-actions{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:22px}.confirm-dialog-actions button{min-height:41px;padding:9px 12px;background:#fff;border:1px solid #d8d8d8;font-size:14px}.confirm-dialog-actions .confirm-clear{background:var(--blue);border-color:var(--blue);color:white}.mobile-result{display:none}\n@container(max-width:810px){.workspace{grid-template-columns:minmax(0,1fr) 265px;gap:16px}.panel{padding:18px}.result-card{padding:17px}.result-value>span:first-child{font-size:39px}.overview-heading{flex-direction:column}.overview-tools{align-self:flex-end}.period-controls{gap:10px}.presets{gap:4px}.presets button{min-width:32px;padding:4px 7px}.camera-heading{flex-wrap:wrap}}\n@container(max-width:690px){.workspace{grid-template-columns:1fr}.results-column,.results-column[data-scroll-follow]{position:static;translate:none}.result-value>span:first-child{font-size:52px}.result-card{padding:22px}.grid.four{grid-template-columns:repeat(2,minmax(0,1fr))}.result-top{margin-bottom:18px}.hdd-choice-list{grid-template-columns:repeat(2,minmax(0,1fr))}.result-main-actions{gap:12px}.copy-result{font-size:14px}.overview-tools{align-self:stretch;justify-content:space-between}.overview-mobile-hint{display:block;margin:0 0 10px}.mobile-result:not([hidden]):not(.is-result-visible){display:flex;position:fixed;bottom:12px;left:14px;right:14px;z-index:2147483000;align-items:center;justify-content:space-between;gap:12px;background:var(--blue);color:white;border:1px solid #fff4;padding:13px 16px;font-size:14px}.mobile-result>span:last-child{font-size:12px;opacity:.8}.toast{bottom:82px}:host(:not([data-in-view])) .mobile-result{display:none!important}.demo-toolbar{gap:12px}.demo-tools{gap:12px}.project-field{max-width:none}.history-tools{align-items:start;flex-direction:column}.history-tool-buttons{align-self:flex-end}}\n@container(max-width:430px){.panel{padding:16px}.demo-toolbar{flex-direction:column;align-items:stretch;gap:8px}.demo-tools{justify-content:flex-end}.mode-bar{gap:12px;margin-bottom:18px}.mode-tab{flex:1;font-size:14px;gap:6px;padding:12px 0}.mode-tab .icon{width:18px;height:18px}.group-fields{padding:14px 12px 0}.bitrate-row{padding:14px 12px}.advanced{margin:0 12px}.grid{gap:12px}.field{font-size:12px}.field>input,.field>select,.input-unit>input,.stepper input{font-size:16px}.bitrate-controls{grid-template-columns:1fr}.capacity-preview{align-items:start;flex-direction:column;gap:4px}.group-name{font-size:14px}.group-header{padding:9px 5px}.icon-button{min-width:28px}.section-heading{gap:8px}.section-heading h2{font-size:19px}.result-value>span:first-child{font-size:48px}.period-controls{gap:10px}.result-card{padding:20px}.history-heading{flex-wrap:wrap}.history-count{margin-left:0}.overview-tools{flex-wrap:wrap}.demo-footer .text-button{font-size:12px}.toast{font-size:12px;padding:12px}}\n@media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;scroll-behavior:auto!important}}\n\n#result-card,.cameras-panel,.group,#history-panel{scroll-margin-top:76px}\n\n/* DSSL table accent, v1.0.1. */\n.overview-table thead th{background:var(--blue);color:#fff;border-bottom-color:var(--blue);border-right:1px solid #ffffff26}\n.overview-table thead th:last-child{border-right:0}\n.overview-table tbody th{background:#fff;color:var(--blue)}\n.overview-table tfoot th,.overview-table tfoot td{background:var(--blue-light);color:var(--blue);font-weight:500;border-top:1px solid #dce5f0}\n.overview-table tfoot th,.overview-table #overview-total-volume{font-weight:700}\n\n@container(max-width:430px){\n  .period-controls{align-items:flex-start;flex-direction:column}\n  #period-volume .presets{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));width:100%;gap:6px}\n  #period-volume .presets button{width:100%;min-width:0}\n  .period-options.grid.two,.period-panel .grid.three{grid-template-columns:1fr}\n}\n\n@container(max-width:360px){\n  .group-fields .grid.four{grid-template-columns:1fr}\n}\n";
+  const template = document.createElement('template');
+  template.innerHTML = "\n  <svg class=\"svg-defs\" xmlns=\"http://www.w3.org/2000/svg\" aria-hidden=\"true\"><defs>\n    <symbol id=\"i-camera\" viewBox=\"0 0 24 24\"><path d=\"M3 7a2 2 0 0 1 2-2h11a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM18 9l4-2v7l-4-2M8 16l-2 4m6-4l2 4M6 20h8\"/></symbol>\n    <symbol id=\"i-calendar\" viewBox=\"0 0 24 24\"><rect x=\"3\" y=\"5\" width=\"18\" height=\"16\" rx=\"3\"/><path d=\"M7 3v4m10-4v4M3 11h18m-14 4h3m4 0h3\"/></symbol>\n    <symbol id=\"i-disk\" viewBox=\"0 0 24 24\"><rect x=\"4\" y=\"2\" width=\"16\" height=\"20\" rx=\"3\"/><circle cx=\"12\" cy=\"10\" r=\"4\"/><path d=\"M12 10l4 6M7 19h.01M17 19h.01\"/></symbol>\n    <symbol id=\"i-raid\" viewBox=\"0 0 24 24\"><rect x=\"3\" y=\"3\" width=\"18\" height=\"7\" rx=\"2\"/><rect x=\"3\" y=\"14\" width=\"18\" height=\"7\" rx=\"2\"/><path d=\"M7 6.5h.01M7 17.5h.01m5 0h5m-5-11h5\"/></symbol>\n    <symbol id=\"i-plus\" viewBox=\"0 0 24 24\"><path d=\"M12 5v14M5 12h14\"/></symbol>\n    <symbol id=\"i-minus\" viewBox=\"0 0 24 24\"><path d=\"M5 12h14\"/></symbol>\n    <symbol id=\"i-copy\" viewBox=\"0 0 24 24\"><rect x=\"8\" y=\"8\" width=\"12\" height=\"13\" rx=\"2\"/><path d=\"M15 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3\"/></symbol>\n    <symbol id=\"i-trash\" viewBox=\"0 0 24 24\"><path d=\"M4 6h16M9 6V3h6v3M6 6l1 14h10l1-14M10 10v6m4-6v6\"/></symbol>\n    <symbol id=\"i-arrow\" viewBox=\"0 0 24 24\"><path d=\"M7 17L17 7M7 7h10v10\"/></symbol>\n    <symbol id=\"i-chevron\" viewBox=\"0 0 24 24\"><path d=\"M6 9l6 6 6-6\"/></symbol>\n    <symbol id=\"i-check\" viewBox=\"0 0 24 24\"><path d=\"M5 12l4 4L19 6\"/></symbol>\n    <symbol id=\"i-reset\" viewBox=\"0 0 24 24\"><path d=\"M3 10a9 9 0 1 1 1 8M3 4v6h6\"/></symbol>\n    <symbol id=\"i-print\" viewBox=\"0 0 24 24\"><path d=\"M6 8V3h12v5M6 17H3V9h18v8h-3M6 14h12v7H6zM17 11h.01\"/></symbol>\n    <symbol id=\"i-link\" viewBox=\"0 0 24 24\"><path d=\"M9 15l6-6M8 17l-2 2a4 4 0 0 1-6-6l5-5a4 4 0 0 1 6 0m2-1l2-2a4 4 0 0 1 6 6l-5 5a4 4 0 0 1-6 0\" transform=\"translate(1 0)\"/></symbol>\n    <symbol id=\"i-info\" viewBox=\"0 0 24 24\"><circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M12 11v6m0-10h.01\"/></symbol>\n  </defs></svg>\n  <div class=\"app-shell\">\n    <main id=\"calculator\">\n      <div class=\"demo-toolbar\"><label class=\"field project-field\">Проект <input id=\"project\" data-setting=\"project\" maxlength=\"120\" placeholder=\"Например, склад в Петербурге\"></label><div class=\"demo-tools\"><button type=\"button\" class=\"text-button\" id=\"load-example\">Пример расчёта</button><button type=\"button\" class=\"text-button\" id=\"reset\">Сбросить</button></div></div>\n      <div class=\"mode-bar\" role=\"tablist\" aria-label=\"Режим расчёта\">\n        <button id=\"mode-volume\" class=\"mode-tab active\" role=\"tab\" aria-selected=\"true\" aria-controls=\"period-panel\" data-mode=\"volume\"><svg class=\"icon\"><use href=\"#i-disk\"/></svg><span>Объём архива</span></button>\n        <button id=\"mode-retention\" class=\"mode-tab\" role=\"tab\" aria-selected=\"false\" aria-controls=\"period-panel\" data-mode=\"retention\" tabindex=\"-1\"><svg class=\"icon\"><use href=\"#i-calendar\"/></svg><span>Срок хранения</span></button>\n      </div>\n      <div class=\"workspace\">\n        <div class=\"settings-column\">\n          <section id=\"period-panel\" class=\"panel period-panel\" role=\"tabpanel\" aria-labelledby=\"mode-volume\">\n            <div class=\"period-storage-layout\">\n              <div class=\"period-settings\">\n            <div class=\"section-heading\"><div class=\"heading-icon\"><svg class=\"icon\"><use href=\"#i-calendar\"/></svg></div><div><h2 id=\"period-title\">Срок хранения</h2></div></div>\n            <div id=\"period-volume\" class=\"period-controls\"><div class=\"days-control\"><label class=\"sr-only\" for=\"days\">Срок хранения</label><input id=\"days\" type=\"text\" inputmode=\"decimal\" value=\"30\" maxlength=\"10\"><span id=\"period-suffix\">дней</span></div><div class=\"period-units\" role=\"group\" aria-label=\"Единица срока хранения\"><button type=\"button\" data-period-unit=\"days\">Дни</button><button type=\"button\" data-period-unit=\"months\">Месяцы</button><button type=\"button\" data-period-unit=\"years\">Год</button></div><div class=\"presets\" aria-label=\"Быстрый выбор срока\"><button type=\"button\" data-days=\"7\" aria-label=\"7 дней\">7</button><button type=\"button\" data-days=\"14\" aria-label=\"14 дней\">14</button><button type=\"button\" data-days=\"30\" aria-label=\"30 дней\" class=\"selected\">30</button><button type=\"button\" data-days=\"60\" aria-label=\"60 дней\">60</button><button type=\"button\" data-days=\"90\" aria-label=\"90 дней\">90</button></div></div>\n            <div id=\"period-unit-note\" aria-hidden=\"true\" style=\"margin-top:10px;height:18px\"></div><div id=\"period-retention\" class=\"grid three\" hidden><label class=\"field\">Ёмкость диска<select id=\"retention-drive-size\"><option value=\"1\">1 ТБ</option><option value=\"2\">2 ТБ</option><option value=\"4\">4 ТБ</option><option value=\"6\">6 ТБ</option><option value=\"8\">8 ТБ</option><option value=\"10\">10 ТБ</option><option value=\"12\" selected>12 ТБ</option><option value=\"14\">14 ТБ</option><option value=\"16\">16 ТБ</option><option value=\"18\">18 ТБ</option><option value=\"20\">20 ТБ</option><option value=\"22\">22 ТБ</option><option value=\"24\">24 ТБ</option><option value=\"26\">26 ТБ</option><option value=\"28\">28 ТБ</option><option value=\"30\">30 ТБ</option><option value=\"32\">32 ТБ</option><option value=\"custom\">Другая ёмкость</option></select></label><label class=\"field\">Количество дисков<div class=\"input-unit\"><input id=\"driveCount\" data-setting=\"driveCount\" type=\"text\" inputmode=\"numeric\" value=\"4\"><span>шт.</span></div></label><div class=\"capacity-preview\"><span>Общая номинальная ёмкость</span><strong id=\"installed-preview\">48 ТБ</strong></div></div>\n            <div id=\"retention-storage-options\" class=\"spaced\" hidden>\n              <label class=\"field\" id=\"retention-custom-drive-field\" hidden>Ёмкость одного HDD<div class=\"input-unit\"><input id=\"retention-custom-drive-size\" data-setting=\"driveSize\" type=\"text\" inputmode=\"decimal\" aria-describedby=\"error-driveSize\"><span>ТБ</span></div><small>Укажите свою номинальную ёмкость</small></label>\n              <p class=\"field-error\" id=\"error-driveSize\"></p>\n            </div>\n              </div>\n              <section id=\"raid-panel\"><div class=\"section-heading\"><div class=\"heading-icon\"><svg class=\"icon\" aria-hidden=\"true\"><use href=\"#i-raid\"/></svg></div><h2>Дисковый массив RAID</h2></div><div class=\"raid-buttons\"><button type=\"button\" data-storage=\"none\">Обычные диски</button><button type=\"button\" data-storage=\"raid\">RAID</button></div><div id=\"raid-controls\" hidden><span>Уровень RAID</span><div class=\"raid-buttons\"><button type=\"button\" data-level=\"0\">0</button><button type=\"button\" data-level=\"1\">1</button><button type=\"button\" data-level=\"5\">5</button><button type=\"button\" data-level=\"6\">6</button><button type=\"button\" data-level=\"10\">10</button><button type=\"button\" data-level=\"50\">50</button><button type=\"button\" data-level=\"60\">60</button></div><p class=\"small-note\"><span id=\"level-hint\"></span> <a id=\"raid-more\" href=\"#raid-guide\">Подробнее</a></p><label class=\"field raid-layout-field\"><span>Как объединить диски</span><select data-setting=\"raidLayout\" aria-describedby=\"raid-layout-help raid-layout-preview\"><option value=\"auto\">Подобрать группы автоматически</option><option value=\"fixed\">Указать число дисков в группе</option><option value=\"single\">Все диски в одной группе</option></select></label><label class=\"field\" id=\"raid-width-field\" hidden><span>Дисков в каждой группе</span><input data-setting=\"groupWidth\" inputmode=\"numeric\" type=\"text\"></label>\n                <p id=\"raid-layout-help\" class=\"small-note\"></p><p id=\"raid-layout-preview\" class=\"small-note\" aria-live=\"polite\"></p><p id=\"raid-sizing-note\" class=\"small-note raid-sizing-note\" hidden>Уровень RAID меняет конфигурацию дисков и доступную ёмкость. Объём видеозаписей зависит от камер и срока хранения.</p>\n                \n                <p id=\"raid-error\" class=\"field-error\" role=\"status\"></p>\n              </div></section>\n            </div>\n            <div class=\"grid two period-options spaced\">\n              <label class=\"field\"><span class=\"period-field-title\">Запись в сутки</span><div class=\"input-unit\"><input id=\"hours\" data-setting=\"hours\" type=\"text\" inputmode=\"decimal\" value=\"24\" aria-describedby=\"hours-hint\"><span>ч</span></div><small id=\"hours-hint\">От 0 до 24 часов</small></label>\n              <div><label class=\"field\"><span class=\"period-field-title\">Запас</span><div class=\"input-unit\"><input id=\"reserve\" data-setting=\"reserve\" type=\"text\" inputmode=\"decimal\" value=\"0\"><span>%</span></div></label><div class=\"presets reserve-presets\" aria-label=\"Запас\"><button data-reserve=\"0\" class=\"selected\">0%</button><button data-reserve=\"5\">5%</button><button data-reserve=\"10\">10%</button><button data-reserve=\"15\">15%</button></div></div>\n            </div>\n            <p class=\"field-error\" id=\"error-hours\"></p><p class=\"field-error\" id=\"error-reserve\"></p>\n            <p class=\"field-error\" id=\"error-days\"></p><p class=\"field-error\" id=\"error-driveCount\"></p>\n          </section>\n          <section class=\"panel cameras-panel\" aria-labelledby=\"cameras-title\">\n            <div class=\"section-heading camera-heading\"><div class=\"heading-icon\"><svg class=\"icon\"><use href=\"#i-camera\"/></svg></div><div><h2 id=\"cameras-title\">Камеры</h2><p hidden>Группы с одинаковыми настройками</p></div><span class=\"count-badge\" id=\"camera-count\">16 камер</span></div>\n            <div id=\"groups\"></div>\n            <button id=\"add-group\" class=\"add-group\"><svg class=\"icon small\"><use href=\"#i-plus\"/></svg> Добавить группу</button>\n            <p class=\"field-error\" id=\"error-groups\"></p>\n          </section>\n        </div>\n        <aside class=\"results-column\" aria-label=\"Результат расчёта\">\n          <section class=\"result-card\" id=\"result-card\">\n            <div class=\"result-top\"><span class=\"result-eyebrow\">РЕЗУЛЬТАТ РАСЧЁТА</span><span class=\"result-chip\" id=\"result-chip\">30 дней архива</span></div>\n            <div id=\"result-valid\" aria-live=\"polite\" aria-atomic=\"true\">\n              <p class=\"result-label\" id=\"result-label\">Объём видеоархива</p><div class=\"result-value\"><span id=\"result-number\">23,02</span><span id=\"result-unit\">ТБ</span></div><p class=\"result-sub\" id=\"result-sub\" hidden></p>\n              <p class=\"ordinary-disk-caption\" id=\"ordinary-disk-caption\" hidden><span id=\"ordinary-disk-value\"></span></p>\n              <div class=\"retention-storage-line\" id=\"retention-storage-line\" hidden><span>Установлено</span><strong id=\"retention-installed\">—</strong></div>\n              <div class=\"disk-recommendation\"><div class=\"disk-icon\"><svg class=\"icon\"><use href=\"#i-disk\"/></svg></div><div><span>Рекомендуемые HDD</span><strong id=\"disk-number\">1 × 12 ТБ</strong><small id=\"disk-description\">По ёмкости</small></div></div>\n              <div class=\"raid-overview\" id=\"raid-overview\" hidden>\n                <strong class=\"raid-config\" id=\"raid-config\"></strong>\n                <div class=\"raid-meter\" aria-hidden=\"true\"><i id=\"raid-fill\"></i></div><dl class=\"raid-metrics\">\n                  <div><dt>Разбивка</dt><dd id=\"raid-layout-value\"></dd></div><div id=\"raid-total-row\"><dt>Номинальная ёмкость дисков</dt><dd id=\"raid-total-value\"></dd></div>\n                  <div><dt id=\"raid-protection-label\"></dt><dd id=\"raid-protection-value\"></dd></div>\n                  <div><dt>Полезная ёмкость после RAID</dt><dd id=\"raid-usable-before-service\"></dd></div>\n                  <div class=\"raid-available\"><dt>Доступно для архива</dt><dd><strong id=\"raid-available-value\"></strong></dd></div>\n                </dl>\n              </div>\n              <div class=\"hdd-choice-list\" id=\"hdd-choice-list\" role=\"group\" aria-label=\"Варианты HDD\" hidden></div>\n              <details class=\"result-details\" id=\"result-details\"><summary>Подробности расчёта<svg class=\"icon small\"><use href=\"#i-chevron\"/></svg></summary>\n                <div class=\"storage-details-simple\" id=\"storage-details-simple\">\n                  <dl>\n                    <div><dt>Чистый объём видеозаписей</dt><dd id=\"storage-pure\">—</dd></div>\n                    <div><dt>Запас</dt><dd id=\"storage-reserve\">—</dd></div>\n                    <div><dt>Объём архива с запасом</dt><dd id=\"storage-total\">—</dd></div>\n                    <div><dt>В сутки</dt><dd id=\"storage-daily\">—</dd></div>\n                    <div><dt>Поток всех камер</dt><dd id=\"storage-stream\">—</dd></div>\n                  </dl>\n                </div>\n                <div class=\"result-actions\"><button id=\"print-result\"><svg class=\"icon small\"><use href=\"#i-print\"/></svg> Печать / PDF</button><button id=\"share-result\"><svg class=\"icon small\"><use href=\"#i-link\"/></svg> Ссылка</button></div>\n              </details>\n            </div>\n            <div id=\"result-invalid\" hidden aria-live=\"polite\"><svg class=\"icon\"><use href=\"#i-info\"/></svg><h3 id=\"invalid-title\">Уточните параметры</h3><p id=\"invalid-message\">Проверьте значения в форме.</p><button type=\"button\" id=\"start-groups\" class=\"start-groups-btn\" hidden>+ Добавить камеры</button></div>\n            <div id=\"warnings\" class=\"warnings\"></div>\n            <div class=\"result-main-actions\"><button id=\"copy-result\" class=\"copy-result\"><svg class=\"icon small\"><use href=\"#i-copy\"/></svg> Копировать</button>\n            <button id=\"save-history\" class=\"copy-result save-history\" type=\"button\"><svg class=\"icon small\"><use href=\"#i-check\"/></svg> Сохранить</button></div>\n            <button id=\"reset-calculation\" class=\"reset-calculation\" type=\"button\"><svg class=\"icon small\"><use href=\"#i-reset\"/></svg> Сбросить расчёт</button>\n          </section>\n        </aside>\n      </div>\n\n      <details class=\"panel codec-panel\" id=\"codec-panel\" aria-labelledby=\"codec-title\">\n        <summary class=\"codec-collapse-summary\"><span class=\"heading-icon\"><svg class=\"icon\"><use href=\"#i-camera\"/></svg></span><span class=\"codec-summary-text\"><strong id=\"codec-title\">Кодеки и битрейты</strong><small>Таблица рекомендаций</small></span><svg class=\"icon small codec-arrow\"><use href=\"#i-chevron\"/></svg></summary><p class=\"codec-context-detail\" id=\"codec-context\">Битрейты для параметров первой группы камер</p>\n        <div class=\"table-scroll\"><table class=\"codec-table\"><thead><tr><th>Кодек</th><th>Низкая сцена</th><th>Средняя сцена</th><th>Сложная сцена</th></tr></thead><tbody id=\"codec-rows\"></tbody></table></div>\n        <p class=\"small-note\">Значения в кбит/с на одну камеру. Знак * отмечает приближённую оценку. Битрейт можно задать вручную в настройках группы.</p>\n      </details>\n      <section class=\"panel overview-panel\" id=\"overview-panel\" aria-labelledby=\"overview-title\">\n        <div class=\"overview-heading\"><div><h2 id=\"overview-title\">Расчёт по группам</h2><p>Нажмите на название, чтобы изменить параметры.</p></div><div class=\"overview-tools\"><label for=\"overview-sort\">Сортировка<select id=\"overview-sort\"><option value=\"volume-desc\">По объёму ↓</option><option value=\"volume-asc\">По объёму ↑</option><option value=\"order\">По порядку групп</option></select></label><button id=\"export-overview\" type=\"button\" class=\"overview-export\">Скачать CSV</button></div></div>\n        <div class=\"overview-facts\"><span id=\"overview-summary\">—</span><span id=\"overview-leader\" hidden></span></div>\n        <p class=\"overview-mobile-hint\">Все показатели — прокрутите вправо →</p>\n        <div class=\"table-scroll\"><table class=\"overview-table\"><thead><tr><th scope=\"col\">Группа</th><th scope=\"col\">Камер</th><th scope=\"col\">Параметры камер</th><th scope=\"col\" title=\"Общий поток камер группы, включая звук\">Поток группы</th><th scope=\"col\">В сутки</th><th scope=\"col\">Хранение</th><th scope=\"col\" id=\"overview-archive-heading\">Архив</th><th scope=\"col\">Доля архива</th></tr></thead><tbody id=\"overview-rows\"></tbody><tfoot><tr><th scope=\"row\">Итого</th><td id=\"overview-total-cameras\">—</td><td></td><td id=\"overview-total-stream\">—</td><td id=\"overview-total-daily\">—</td><td>—</td><td id=\"overview-total-volume\">—</td><td>100%</td></tr></tfoot></table></div>\n        <p class=\"overview-caption\" id=\"overview-caption\">В таблице показан расчётный объём архива с учётом выбранного запаса.</p>\n      </section>\n      <section class=\"panel history-panel\" id=\"history-panel\" aria-labelledby=\"history-title\">\n        <div class=\"history-body\" id=\"history-body\">\n        <div class=\"section-heading history-heading\"><div class=\"heading-icon\"><svg class=\"icon\"><use href=\"#i-calendar\"/></svg></div><div><h2 id=\"history-title\" tabindex=\"-1\">Сохранённые расчёты</h2><p hidden>Сохранённые версии расчёта</p></div><span class=\"count-badge\" id=\"history-count\">0 расчётов</span></div>\n        <div class=\"history-tools\"><p>Сохраняются в этом браузере.</p><div class=\"history-tool-buttons\"><button type=\"button\" id=\"export-history\" class=\"history-clear\" disabled>Экспорт CSV</button><button type=\"button\" id=\"clear-history\" class=\"history-clear\" disabled>Очистить историю</button></div></div>\n        <p id=\"history-empty\" class=\"history-empty\">Ваши расчёты появятся здесь после нажатия «Сохранить».</p>\n        <div class=\"table-scroll\" id=\"history-scroll\" hidden><table class=\"history-table\"><thead><tr><th>Дата</th><th>Проект / объект</th><th>Камер</th><th>Режим</th><th>Результат</th><th>Действия</th></tr></thead><tbody id=\"history-rows\"></tbody></table></div>\n        </div>\n      </section>\n    </main>\n    \n  </div>\n  <button class=\"mobile-result\" id=\"mobile-result\"><span id=\"mobile-value\"></span><span id=\"mobile-caption\">К результату</span></button>\n  <section id=\"print-report\" class=\"print-report\"></section>\n  <div id=\"toast\" class=\"toast\" role=\"status\" hidden><span id=\"toast-text\"></span><button id=\"undo\" hidden>Отменить</button></div>\n  <dialog id=\"copy-dialog\"><div class=\"dialog-heading\"><h2>Ваш расчёт</h2><button id=\"close-dialog\" class=\"icon-button\" aria-label=\"Закрыть\">×</button></div><p>Выделите и скопируйте текст.</p><textarea id=\"copy-text\" readonly aria-label=\"Текст для копирования\"></textarea></dialog>\n  <dialog id=\"clear-history-dialog\" class=\"confirm-dialog\" aria-labelledby=\"clear-history-title\" aria-describedby=\"clear-history-description\">\n    <div class=\"confirm-dialog-top\"><span class=\"confirm-dialog-symbol\"><svg class=\"icon\" aria-hidden=\"true\"><use href=\"#i-trash\"/></svg></span><button type=\"button\" id=\"close-clear-history\" class=\"icon-button\" aria-label=\"Закрыть\">×</button></div>\n    <h2 id=\"clear-history-title\">Очистить историю?</h2>\n    <p id=\"clear-history-description\">Удалим сохранённые расчёты. Текущий расчёт останется на странице.</p>\n    <div class=\"confirm-dialog-summary\"><span>В истории</span><strong id=\"clear-history-count\"></strong></div>\n    <div class=\"confirm-dialog-actions\"><button type=\"button\" id=\"cancel-clear-history\" autofocus>Отмена</button><button type=\"button\" id=\"confirm-clear-history\" class=\"confirm-clear\">Очистить</button></div>\n  </dialog>\n<details id=\"raid-guide\" class=\"panel\" hidden><summary>Как работают уровни RAID</summary><p>Для расчёта видеоархива сначала определяют полезную ёмкость массива, затем учитывают файловую систему. В формулах S — расчётная ёмкость одного диска, N — число дисков, G — число внутренних групп. Для RAID 5 и 6 формула относится к одной группе. Если групп несколько, их полезная ёмкость складывается. При разных дисках обычно ориентируются на наименьший, а калькулятор использует одинаковую ёмкость для всех.</p><section id=\"guide-0\" tabindex=\"-1\"><h3>RAID 0</h3><p><strong>Чередование данных (страйп)</strong></p><h4>Как устроен</h4><p>Каждая полоса записи распределяется между дисками. Параллельная работа может увеличить пропускную способность при записи больших файлов.</p><h4>Что учитывать</h4><p>При отказе любого диска часть каждой полосы может оказаться недоступной, и массив теряется. В видеоархиве этот вариант применим, когда потеря записей допустима или архив дублируется.</p><dl><dt>Ёмкость после RAID</dt><dd>N × S</dd><dt>Допустимые отказы дисков</dt><dd>0</dd></dl><p class=\"raid-guide-example\"><strong>Пример.</strong> 4 диска по 12 ТБ дают 48 ТБ. Значение указано до поправки на файловую систему.</p><button type=\"button\" class=\"raid-guide-back\" data-raid-back>← К настройкам RAID</button></section><section id=\"guide-1\" tabindex=\"-1\"><h3>RAID 1</h3><p><strong>Зеркалирование (зеркало)</strong></p><h4>Как устроен</h4><p>Каждая запись сохраняется на обоих дисках пары. При отказе одного диска массив продолжает работать с копией на втором.</p><h4>Что учитывать</h4><p>Зеркало удобно для небольшого архива. В режиме автоматической разбивки калькулятор создаёт отдельные пары и складывает их полезную ёмкость.</p><dl><dt>Ёмкость после RAID</dt><dd>S</dd><dt>Допустимые отказы дисков</dt><dd>Все диски зеркала, кроме одного</dd></dl><p class=\"raid-guide-example\"><strong>Пример.</strong> Два диска по 12 ТБ дают 12 ТБ. Две такие пары дают 24 ТБ. Значение указано до поправки на файловую систему.</p><button type=\"button\" class=\"raid-guide-back\" data-raid-back>← К настройкам RAID</button></section><section id=\"guide-5\" tabindex=\"-1\"><h3>RAID 5</h3><p><strong>Поблочное чередование с распределённой чётностью</strong></p><h4>Как устроен</h4><p>Данные и блоки чётности распределяются по всем дискам группы. При отказе одного диска контроллер восстанавливает недостающие блоки по оставшимся данным и чётности.</p><h4>Что учитывать</h4><p>До завершения восстановления группа уязвима для второго отказа. В конфигурациях с несколькими группами ёмкость на чётность вычитается отдельно в каждой.</p><dl><dt>Ёмкость после RAID</dt><dd>(N − 1) × S</dd><dt>Допустимые отказы дисков</dt><dd>1</dd></dl><p class=\"raid-guide-example\"><strong>Пример.</strong> 24 диска по 12 ТБ в трёх группах по восемь дают (24 − 3) × 12 = 252 ТБ. Значение указано до поправки на файловую систему.</p><button type=\"button\" class=\"raid-guide-back\" data-raid-back>← К настройкам RAID</button></section><section id=\"guide-6\" tabindex=\"-1\"><h3>RAID 6</h3><p><strong>Поблочное чередование с двумя контрольными суммами</strong></p><h4>Как устроен</h4><p>Для каждой полосы рассчитываются два независимых блока чётности, поэтому группа может восстановить данные даже при отказе двух дисков.</p><h4>Что учитывать</h4><p>Двойная чётность оставляет запас на ещё один отказ во время восстановления после первого сбоя. По сравнению с RAID 5 группе нужно больше места на чётность и больше операций при записи.</p><dl><dt>Ёмкость после RAID</dt><dd>(N − 2) × S</dd><dt>Допустимые отказы дисков</dt><dd>2</dd></dl><p class=\"raid-guide-example\"><strong>Пример.</strong> Три группы по восемь дисков ёмкостью 12 ТБ дают (24 − 6) × 12 = 216 ТБ. Значение указано до поправки на файловую систему.</p><button type=\"button\" class=\"raid-guide-back\" data-raid-back>← К настройкам RAID</button></section><section id=\"guide-10\" tabindex=\"-1\"><h3>RAID 10</h3><p><strong>Зеркалирование и чередование</strong></p><h4>Как устроен</h4><p>Диски объединяются в зеркальные пары, а данные распределяются между парами. В каждой паре оба диска хранят одинаковые блоки.</p><h4>Что учитывать</h4><p>Массив переживёт несколько отказов, если ни одна пара не потеряет оба диска. Для расчёта требуется чётное число дисков, минимум четыре.</p><dl><dt>Ёмкость после RAID</dt><dd>(N ÷ 2) × S</dd><dt>Допустимые отказы дисков</dt><dd>1 в каждой паре</dd></dl><p class=\"raid-guide-example\"><strong>Пример.</strong> 8 дисков по 12 ТБ образуют 4 пары и дают 48 ТБ. Значение указано до поправки на файловую систему.</p><button type=\"button\" class=\"raid-guide-back\" data-raid-back>← К настройкам RAID</button></section><section id=\"guide-50\" tabindex=\"-1\"><h3>RAID 50</h3><p><strong>Чередование массивов RAID 5</strong></p><h4>Как устроен</h4><p>Внешний массив распределяет запись между внутренними группами RAID 5. В каждой группе чётность занимает ёмкость одного диска.</p><h4>Что учитывать</h4><p>Для расчёта нужны хотя бы две одинаковые группы от трёх дисков. В поле размера указывают число дисков внутри одной группы RAID 5. Два отказа в одной группе приводят к потере массива.</p><dl><dt>Ёмкость после RAID</dt><dd>(N − G) × S</dd><dt>Допустимые отказы дисков</dt><dd>1 в каждой внутренней группе</dd></dl><p class=\"raid-guide-example\"><strong>Пример.</strong> При 24 дисках по 12 ТБ три группы по восемь дают 252 ТБ. Шесть групп по четыре дают 216 ТБ. Значение указано до поправки на файловую систему.</p><button type=\"button\" class=\"raid-guide-back\" data-raid-back>← К настройкам RAID</button></section><section id=\"guide-60\" tabindex=\"-1\"><h3>RAID 60</h3><p><strong>Чередование массивов RAID 6</strong></p><h4>Как устроен</h4><p>Запись распределяется между внутренними группами RAID 6. В каждой такой группе двойная чётность занимает ёмкость двух дисков.</p><h4>Что учитывать</h4><p>Для расчёта нужны хотя бы две одинаковые группы от четырёх дисков. В поле размера указывают число дисков внутри одной группы RAID 6. До двух отказов в каждой группе допустимы, а третий отказ в одной группе приводит к потере массива.</p><dl><dt>Ёмкость после RAID</dt><dd>(N − 2 × G) × S</dd><dt>Допустимые отказы дисков</dt><dd>2 в каждой внутренней группе</dd></dl><p class=\"raid-guide-example\"><strong>Пример.</strong> При 24 дисках по 12 ТБ три группы по восемь дают 216 ТБ. Шесть групп по четыре дают 144 ТБ. Значение указано до поправки на файловую систему.</p><button type=\"button\" class=\"raid-guide-back\" data-raid-back>← К настройкам RAID</button></section></details><div class=\"demo-footer\"><button type=\"button\" class=\"text-button\" id=\"restore-original\">Вернуть исходный калькулятор</button></div>";
+  style.textContent += '\n:host{font-family:Arial,Helvetica,sans-serif}.demo-footer{display:none}.mobile-result{font-size:14px}@media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition:none!important;animation:none!important}}';
+  style.textContent += '\n#period-volume{display:flex;flex-wrap:wrap;gap:10px;max-width:420px}.days-control{height:42px;flex:0 0 auto;min-width:100px;justify-content:center;gap:5px}.days-control input{width:5ch;max-width:5ch;font-size:22px}@supports(field-sizing:content){.days-control input{field-sizing:content;width:auto}}.days-control span{white-space:nowrap}.period-units{flex:1 1 150px;min-width:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border:1px solid #d8d8d8;height:42px}.period-units button{border:0;border-right:1px solid #d8d8d8;border-radius:0;padding:0 3px;background:#fff;font-size:13px;color:#555}.period-units button:last-child{border-right:0}.period-units button.selected{background:#edf3fa;color:#094085;box-shadow:inset 0 -2px #094085}#period-volume .presets{flex:1 0 100%;min-width:0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}#period-volume .presets button{width:100%;min-width:0;padding:0}';
+  style.textContent += `
+
+.period-storage-layout { display: grid; gap: 20px; align-items: start; }
+.period-settings, #raid-panel { min-width: 0; }
+#raid-panel select { max-width: 100%; }
+#raid-panel { overflow-wrap: anywhere; }
+@container (430px < width < 850px) {
+  #raid-panel > .field { width: calc((100% - 14px) / 2); }
+}
+@container (min-width: 850px) {
+  .period-storage-layout { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+  #period-retention { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #period-retention .capacity-preview { grid-column: 1 / -1; }
+}
+`;
+  style.textContent += `
+#period-volume { max-width:480px; }
+#period-volume .days-control { gap:6px; min-width:112px; color:#143b65; }
+#period-volume .days-control input { font-size:24px; font-weight:700; }
+#period-suffix { color:#344d68; font-size:14px; font-weight:600; }
+#period-volume .period-units button { font-size:14px; color:#384d64; }
+#period-volume .period-units button.selected { color:#093b77; font-weight:700; }
+#period-volume .presets button { font-size:15px; color:#263f58; }
+#period-volume .presets button.selected { background:#e3eefb; border-color:#7fa7d1; color:#093b77; font-weight:700; }
+.raid-overview { display:grid; gap:10px; margin-top:14px; }
+.raid-buttons {display:flex;flex-wrap:wrap;gap:4px;margin:6px 0 10px}
+.raid-buttons button {padding:6px 10px;border:1px solid #c7d3e0;background:white;color:#17416b;cursor:pointer}
+.raid-buttons button[aria-pressed=true] {background:#10498b;color:white;border-color:#10498b}
+.raid-meter {height:10px;background:#ced7e1;border-radius:4px;overflow:hidden}
+.raid-meter i {display:block;height:100%;background:#15569d}
+#raid-panel > .raid-buttons {margin-top:0}
+#raid-panel [data-storage] {height:42px}
+#raid-guide {margin:18px 0;padding:16px}
+#raid-guide section {scroll-margin-top:72px}
+#raid-guide summary {cursor:pointer;font-weight:600}
+#raid-guide section {padding:20px 12px;border-top:1px solid #dce4ed}
+#raid-guide section.is-current {background:#f0f5fc}
+#raid-guide h4 {margin:14px 0 4px}
+#raid-guide section p {max-width:78ch;margin:6px 0 10px}
+#raid-guide .raid-guide-example {background:#e9f1fb;padding:10px 12px}
+.raid-guide-back {margin-top:6px;padding:8px 12px;border:1px solid #c7d3e0;background:white;color:#17416b;cursor:pointer}
+#raid-panel .raid-layout-field {margin:12px 0 0}
+#raid-panel #raid-width-field:not([hidden]) {margin:10px 0 0}
+#raid-panel select[data-setting="raidLayout"] {width:100%;min-height:44px;padding:8px 12px;box-sizing:border-box}
+#raid-layout-help,#raid-layout-preview {margin:8px 0}
+#raid-layout-preview:empty {display:none}
+@supports (appearance: base-select) {
+  #raid-panel select[data-setting="raidLayout"] {appearance:base-select;align-items:center;gap:10px;white-space:normal}
+  #raid-panel select[data-setting="raidLayout"]::picker(select) {appearance:base-select;margin-block:4px;padding:4px;border:1px solid #c7d3e0;background:#fff}
+  #raid-panel select[data-setting="raidLayout"] option {padding:8px 10px;min-height:36px}
+}
+#raid-guide section small {font-weight:normal;color:#43586d}
+#raid-guide dl {display:flex;flex-wrap:wrap;gap:6px 12px}
+#raid-guide dd {margin:0;font-weight:600}
+.raid-config { font-size:15px; }
+.retention-storage-line { flex-wrap:wrap; }
+.retention-storage-line strong { margin-inline-start:auto; text-align:right; }
+.raid-sizing-note { margin:10px 0 0; }
+.raid-metrics { margin:0; font-size:14px; }
+.raid-metrics > div { display:flex; flex-wrap:wrap; align-items:baseline; gap:3px 10px; justify-content:space-between; padding:5px 0; }
+.raid-metrics > .raid-available { border-top:1px solid #d4e0ee; margin-top:4px; padding-top:8px; }
+.raid-metrics dd { margin:0; font-variant-numeric:tabular-nums; font-weight:600; }
+.raid-available { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:baseline; gap:4px 12px; font-size:14px; }
+.raid-available strong { font-size:18px; color:#093b77; }
+#raid-error:empty { display:none; }
+@container (max-width:430px) {
+  #period-volume { align-items:stretch; flex-direction:row; }
+  #period-volume .period-units { flex-basis:156px; }
+}
+`;
+  root.append(style,template.content.cloneNode(true));
+  const siteFont = getComputedStyle(nativeForm).fontFamily;
+  host.style.fontFamily = siteFont;
+  const scope = {
+    body:root,
+    getElementById:id => root.getElementById(id),
+    querySelector:selector => root.querySelector(selector),
+    querySelectorAll:selector => root.querySelectorAll(selector),
+    createElement:tag => nativeDocument.createElement(tag),
+    addEventListener:(type,listener,options={}) => root.addEventListener(type,listener,{...options,signal:controller.signal})
+  };
+  function listenWindow(type,listener,options={}) {
+    window.addEventListener(type,listener,{...options,signal:controller.signal});
+  }
+  function printReport(html) {
+    const frame = nativeDocument.createElement('iframe');
+    frame.title = 'Печатный отчёт калькулятора';
+    frame.style.cssText = 'position:fixed;width:1px;height:1px;left:-10000px;top:0;border:0;';
+    nativeDocument.body.append(frame);
+    const page = frame.contentDocument;
+    const reportStyle = page.createElement('style');
+    reportStyle.textContent = 'body{font:12px/1.6 Arial,sans-serif;color:#383838;padding:16px}h1{font-size:26px;color:#094085}h2{font-size:17px}table{border-collapse:collapse;width:100%;font-size:10px}th,td{border:1px solid #ddd;padding:8px;text-align:left}th{background:#f5f5f5}pre{font:12px/1.7 Arial,sans-serif;white-space:pre-wrap}tr{break-inside:avoid}@page{size:A4;margin:14mm}';
+    page.documentElement.lang = 'ru';
+    page.title = 'Расчёт видеоархива TRASSIR';
+    page.head.append(reportStyle);
+    page.body.innerHTML = html;
+    const dispose = () => frame.remove();
+    frame.contentWindow.addEventListener('afterprint',dispose,{once:true});
+    cleanup.push(dispose);
+    frame.contentWindow.focus();
+    frame.contentWindow.print();
+  }
+  function mount() {
+
+  'use strict';
+  const document = scope;
+  const $ = id => document.getElementById(id);
+  const historyKey = 'dssl-archive-demo-history-v1';
+  const nf = (n, digits = 2) => Number.isFinite(n) ? new Intl.NumberFormat('ru-RU', { maximumFractionDigits: digits }).format(n) : '—';
+  const esc = value => String(value).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const icon = (name, size = 'small') => `<svg class="icon ${size}" aria-hidden="true"><use href="#i-${name}"/></svg>`;
+  function nounForm(n, forms) {
+    if (!Number.isInteger(n)) return forms[1];
+    const lastTwo = n % 100;
+    const last = n % 10;
+    if (lastTwo >= 11 && lastTwo <= 14) return forms[2];
+    if (last === 1) return forms[0];
+    return last >= 2 && last <= 4 ? forms[1] : forms[2];
+  }
+  const dayWord = n => nounForm(n, ['день', 'дня', 'дней']);
+  const camerasText = n => nf(n, 0) + ' ' + nounForm(n, ['камера', 'камеры', 'камер']);
+  const volumeNumber = (tb, digits = 2) => nf(tb, tb > 0 && tb < 1 ? Math.min(12, Math.max(digits, Math.ceil(-Math.log10(tb)) + 3)) : digits);
+  const volumeText = (tb, digits = 2) => `${volumeNumber(tb, digits)} ТБ`;
+  let state = {...C.defaults(), groups: []}, result, undoState, undoHistory, toastTimer, toastHideTimer, historyAnimation;
+  let savedCalculations = []; // snapshots, never modified by live edits
+  let expandedGroups = new Set();
+  const collapsedGroups = new Set();
+
+  function sanitize(raw) {
+    if (!raw || ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13].includes(raw.version) || !Array.isArray(raw.groups) || (raw.groups.length === 0 && raw.version < 9) || raw.groups.length > 50) throw new Error('invalid configuration');
+    const s = C.defaults();
+    s.project = typeof raw.project === 'string' ? raw.project.slice(0,120) : '';
+    for (const key of ['days', 'hours', 'driveSize', 'driveCount', 'reserve']) {
+      if (typeof raw[key] === 'string' || typeof raw[key] === 'number') s[key] = String(raw[key]).slice(0, 20);
+    }
+    s.hddChoice = typeof raw.hddChoice === 'string' && /^\d{1,5}:\d{1,3}$/.test(raw.hddChoice) ? raw.hddChoice : '';
+    if (raw.hours === undefined && raw.groups[0]?.hours !== undefined) s.hours = String(raw.groups[0].hours).slice(0,20);
+    if (raw.mode === 'volume' || raw.mode === 'retention') s.mode = raw.mode;
+    if (Object.hasOwn(C.raids, raw.raid)) s.raid = raw.raid;
+    s.raidLayout = raw.version < 13 ? 'single' : ['auto','fixed','single'].includes(raw.raidLayout) ? raw.raidLayout : 'auto';
+    s.groupWidth = String(raw.groupWidth ?? '8').slice(0, 5);
+    s.raidEnabled = raw.version >= 9 && raw.raidEnabled === true;
+    s.spare = raw.spare === true && s.raid !== 'none' && s.raid !== '0';
+    s.groups = raw.groups.map((rawGroup, i) => {
+      if (!rawGroup || typeof rawGroup !== 'object') throw new Error('invalid group');
+      const g = C.defaultGroup(i + 1);
+      for (const key of ['count', 'fps', 'bitrate', 'activity', 'audio', 'retention']) {
+        if (typeof rawGroup[key] === 'string' || typeof rawGroup[key] === 'number') g[key] = String(rawGroup[key]).slice(0, 20);
+      }
+      for (const key of ['resolution', 'codec']) if (typeof rawGroup[key] === 'string') g[key] = rawGroup[key].slice(0, 20);
+      if (Object.hasOwn(C.legacyResolutionIds, g.resolution)) g.resolution = C.legacyResolutionIds[g.resolution];
+      if (!Object.hasOwn(C.resolutions, g.resolution)) g.resolution = 'r94196';
+      g.name = typeof rawGroup.name === 'string' ? rawGroup.name.slice(0, 80) : g.name;
+      if (raw.version >= 5 && typeof rawGroup.scene === 'string') g.scene = rawGroup.scene.slice(0,20);
+      // Старые версии хранили БАЗОВЫЙ битрейт в условных единицах ×1024.
+      // Конвертируем его в окончательные кбит/с, сохраняя прошлый объём архива.
+      // Для незаполненных полей сразу подставляем новую рекомендацию.
+      if (raw.version < 6) {
+        const oldBase = C.numeric(rawGroup.bitrate);
+        g.bitrate = (raw.version >= 4 || rawGroup.manual === true) && Number.isFinite(oldBase) && oldBase > 0
+          ? String(Math.round(oldBase * 1024 * C.sceneFactor(g) * 1000) / 1000)
+          : String(C.recommendedBitrateKbps(g));
+      }
+      // Версии 6–9 трактовали числа <64 как ×1024, хотя поле было в кбит/с.
+      // В старых ссылках и истории сохраняем прежний рассчитанный поток.
+      // Новый ввод (версия 10) всегда использует явную единицу поля.
+      if (raw.version >= 6 && raw.version < 10) {
+        const oldRate = C.numeric(g.bitrate);
+        if (Number.isFinite(oldRate) && oldRate > 0 && oldRate < 64) g.bitrate = String(oldRate * 1024);
+      }
+      if (!Number.isFinite(C.numeric(g.bitrate)) || C.numeric(g.bitrate) <= 0) {
+        g.bitrate = String(C.recommendedBitrateKbps(g));
+      }
+      if (!Object.hasOwn(C.codecs, g.codec)) { g.codec = 'H.264'; g.bitrate = String(C.recommendedBitrateKbps(g)); }
+      g.motion = rawGroup.motion === true;
+      return g;
+    });
+    return s;
+  }
+  function decodeHash() {
+    if (!location.hash.startsWith('#dssl-archive=')) return null;
+    const encoded = decodeURIComponent(location.hash.slice(14));
+    if (encoded.length > 40000) throw new Error('configuration is too large');
+    const bytes = Uint8Array.from(atob(encoded), c => c.charCodeAt(0));
+    return sanitize(JSON.parse(new TextDecoder().decode(bytes)));
+  }
+  function clearHash() {
+    if (location.hash.startsWith('#dssl-archive=')) history.replaceState(null, '', location.pathname + location.search);
+  }
+  function toast(message, undo = false) {
+    clearTimeout(toastTimer);
+    clearTimeout(toastHideTimer);
+    $('toast-text').textContent = message;
+    $('undo').hidden = !undo;
+    $('undo').disabled = false;
+    if (!undo) { undoState = undefined; undoHistory = undefined; }
+    $('toast').classList.remove('is-visible');
+    $('toast').hidden = false;
+    void $('toast').offsetWidth;
+    $('toast').classList.add('is-visible');
+    toastTimer = setTimeout(() => {
+      $('toast').classList.remove('is-visible');
+      $('undo').disabled = true;
+      undoState = undefined; undoHistory = undefined;
+      toastHideTimer = setTimeout(() => { $('toast').hidden = true; }, matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 220);
+    }, 1500);
+  }
+  const option = (value, label, selected) => `<option value="${esc(value)}"${String(value) === String(selected) ? ' selected' : ''}>${esc(label)}</option>`;
+  const groupInput = (g, key, label, unit, extra = '') => `<label class="field"><span class="field-title">${esc(label)}</span><div class="input-unit"><input type="text" inputmode="${key === 'retention' ? 'numeric' : 'decimal'}" data-group="${g.id}" data-key="${key}" value="${esc(g[key])}" aria-label="${esc(label)}, ${esc(g.name)}" ${extra}><span>${esc(unit)}</span></div></label>`;
+  const groupSelect = (g, key, label, choices) => `<label class="field"><span class="field-title">${esc(label)}</span><select data-group="${g.id}" data-key="${key}" aria-label="${esc(label)}, ${esc(g.name)}">${choices.map(([v, l]) => option(v, l, g[key])).join('')}</select></label>`;
+  function renderGroups() {
+    if (!state.groups.length) {
+      $('groups').replaceChildren();
+      $('add-group').innerHTML = `${icon('plus')} Добавить группу`;
+      $('add-group').disabled = false;
+      return;
+    }
+    $('add-group').innerHTML = `${icon('plus')} Добавить группу`;
+    $('groups').innerHTML = state.groups.map((g, i) => {
+      return `<article class="group${collapsedGroups.has(g.id) ? ' is-collapsed' : ''}" data-group-card="${g.id}" aria-label="${esc(g.name)}">
+        <div class="group-header"><button class="icon-button collapse-group" data-collapse="${g.id}" aria-expanded="${!collapsedGroups.has(g.id)}" aria-label="Свернуть или развернуть группу ${i + 1}">${icon('chevron')}</button><span class="group-dot" style="background:${['#7437ff', '#b17de5', '#5489da', '#4baca7'][i % 4]}"></span><input class="group-name" data-group="${g.id}" data-key="name" value="${esc(g.name)}" aria-label="Название группы ${i + 1}" maxlength="80"><span class="group-total" id="group-total-${g.id}"></span><button class="icon-button" data-duplicate="${g.id}" aria-label="Дублировать группу ${i + 1}" title="Дублировать группу">${icon('copy')}</button><button class="icon-button delete" data-delete="${g.id}" aria-label="Удалить группу ${i + 1}" title="Удалить группу"${state.groups.length === 1 ? ' disabled' : ''}>${icon('trash')}</button></div>
+        <p class="collapsed-summary" id="summary-${g.id}"></p><div class="group-fields"><div class="grid four">
+          <label class="field"><span class="field-title">Количество</span><div class="stepper"><button data-step="-1" data-group="${g.id}" aria-label="Уменьшить количество камер в группе ${i + 1}">${icon('minus')}</button><input type="text" inputmode="numeric" data-group="${g.id}" data-key="count" value="${esc(g.count)}" aria-label="Количество камер, ${esc(g.name)}"><button data-step="1" data-group="${g.id}" aria-label="Увеличить количество камер в группе ${i + 1}">${icon('plus')}</button></div></label>
+          ${groupSelect(g, 'resolution', 'Разрешение', Object.keys(C.resolutions).sort((a, b) => (C.resolutions[b][0] * C.resolutions[b][1]) - (C.resolutions[a][0] * C.resolutions[a][1]) || C.resolutions[b][0] - C.resolutions[a][0] || C.resolutions[b][1] - C.resolutions[a][1]).map(v => [v, C.resolutionLabels[v]]))}
+          ${groupSelect(g, 'codec', 'Кодек', Object.keys(C.codecs).map(v => [v, v]))}
+          ${groupSelect(g, 'fps', 'Кадров в секунду', [1, 5, 10, 12, 12.5, 15, 20, 25, 30, 50, 60, 100, 120].map(v => [v, `${v} к/с`]))}
+        </div></div>
+        <div class="bitrate-row"><div class="grid two bitrate-controls">${groupSelect(g, 'scene', 'Сложность сцены', Object.entries(C.scenes).map(([key,v])=>[key,v.label]))}<label class="field"><span class="field-title">Рекомендуемый битрейт</span><div class="input-unit bitrate-input"><input type="text" inputmode="decimal" data-group="${g.id}" data-key="bitrate" value="${esc(g.bitrate)}" aria-label="Рекомендуемый битрейт одной камеры, ${esc(g.name)}" placeholder="Например, 4096"><span>кбит/с</span></div><small id="bitrate-source-${g.id}">Авто · можно изменить</small></label></div></div>
+        <details class="advanced" data-details="${g.id}"${expandedGroups.has(g.id) ? ' open' : ''}><summary>Режим записи и аудио ${icon('chevron')}</summary><div class="advanced-body">
+          <div class="grid two">${groupSelect(g, 'audio', 'Аудиозапись', [['0', 'Без звука'], ['32', '32 кбит/с'], ['64', '64 кбит/с'], ['128', '128 кбит/с'], ['256', '256 кбит/с'], ['1536', 'PCM 1 536 кбит/с']])}</div>
+          <label class="switch-label"><input type="checkbox" data-group="${g.id}" data-key="motion"${g.motion ? ' checked' : ''}><span class="switch"></span><span>Запись по движению<small>Доля событий в выбранном времени записи</small></span></label>
+          <div class="motion-controls"${g.motion ? '' : ' hidden'}>${groupInput(g, 'activity', 'Доля активности', '%')}<p class="motion-hint">Учтите запись до и после события. 100% = непрерывная запись.</p></div>
+          <div class="spaced"${state.mode === 'retention' ? ' hidden' : ''}>${groupInput(g, 'retention', 'Отдельный срок для этой группы', 'дней', `placeholder="Общий (${esc(state.days)} дн.)"`)}<p class="small-note">Оставьте пустым, чтобы использовать общий срок.</p></div>
+          ${state.mode === 'retention' ? '<p class="small-note">В этом режиме срок хранения одинаковый для всех групп.</p>' : ''}
+        </div></details><div class="group-errors" id="group-errors-${g.id}"></div>
+      </article>`;
+    }).join('');
+    for (const details of $('groups').querySelectorAll('details')) {
+      details.addEventListener('toggle', () => {
+        const id = Number(details.dataset.details);
+        if (details.open) expandedGroups.add(id); else expandedGroups.delete(id);
+      });
+    }
+    $('add-group').disabled = state.groups.length >= 50;
+  }
+  let periodUnit = 'days';
+  let periodState, periodDaysByUnit;
+  function updatePeriodWords() {
+    const n = C.numeric($('days').value);
+    const words = {days:['день','дня','дней'], months:['месяц','месяца','месяцев'], years:['год','года','лет']};
+    $('period-suffix').textContent = nounForm(n, words[periodUnit]);
+    for (const button of document.querySelectorAll('[data-period-unit]')) {
+      const active = button.dataset.periodUnit === periodUnit;
+      button.classList.toggle('selected',active); button.setAttribute('aria-pressed',String(active));
+    }
+  }
+  function syncPeriod() {
+    if (periodState !== state) {
+      periodState = state;
+      periodUnit = 'days';
+      periodDaysByUnit = {days: state.days, months: '30', years: '365'};
+    }
+    const days = C.numeric(state.days);
+    $('days').readOnly = periodUnit === 'years';
+    const presets = $('period-volume').querySelector('.presets');
+    const options = {
+      days: { factor: 1, values: [7, 14, 30, 60, 90], labels: ['дней', 'дней', 'дней', 'дней', 'дней'] },
+      months: { factor: 30, values: [1, 3, 6, 9, 12], labels: ['месяц', 'месяца', 'месяцев', 'месяцев', 'месяцев'] },
+      years: { factor: 365, values: [1, 2, 3, 4, 5], labels: ['год', 'года', 'года', 'года', 'лет'] }
+    };
+    const { factor, values, labels } = options[periodUnit];
+    Array.from(presets.children).forEach((button, index) => {
+      const value = values[index];
+      button.dataset.days = String(value * factor);
+      button.textContent = String(value);
+      button.setAttribute('aria-label', `${value} ${labels[index]}`);
+    });
+    updatePresets();
+    if (root.activeElement !== $('days')) {
+      $('days').value = Number.isFinite(days) ? String(Math.round(days / factor * 1000) / 1000).replace('.', ',') : '';
+    }
+    updatePeriodWords();
+    $('period-unit-note').hidden = state.mode !== 'volume';
+  }
+  function syncControls() {
+    for (const el of document.querySelectorAll('[data-setting]')) {
+      const key = el.dataset.setting;
+      if (el.type === 'checkbox') el.checked = state[key]; else el.value = state[key];
+    }
+    $('period-volume').hidden = state.mode !== 'volume';
+    $('period-retention').hidden = state.mode !== 'retention';
+    $('period-title').textContent = state.mode === 'volume' ? 'Срок хранения' : 'Ваше хранилище';
+
+    $('period-panel').setAttribute('aria-labelledby', 'mode-' + state.mode);
+    for (const button of document.querySelectorAll('[data-mode]')) {
+      const active = button.dataset.mode === state.mode;
+      button.classList.toggle('active', active);
+      button.setAttribute('aria-selected', String(active));
+      button.tabIndex = active ? 0 : -1;
+    }
+    const standard = [...$('retention-drive-size').options].some(o => o.value === state.driveSize && o.value !== 'custom');
+    $('retention-drive-size').value = standard ? state.driveSize : 'custom';
+    $('retention-storage-options').hidden = state.mode !== 'retention' || standard;
+    $('retention-custom-drive-field').hidden = standard;
+    $('retention-custom-drive-size').value = state.driveSize;
+    updatePresets();
+  }
+  function updatePresets() {
+    for (const button of document.querySelectorAll('[data-days]')) {
+      const selected = C.numeric(state.days) === Number(button.dataset.days);
+      button.classList.toggle('selected', selected);
+      button.setAttribute('aria-pressed', String(selected));
+    }
+  }
+  function showErrors(errors) {
+    for (const p of document.querySelectorAll('.field-error')) p.textContent = '';
+    for (const el of document.querySelectorAll('[aria-invalid="true"]')) el.removeAttribute('aria-invalid');
+    for (const g of state.groups) $('group-errors-' + g.id).innerHTML = '';
+    for (const [key, message] of Object.entries(errors)) {
+      if (key.startsWith('g.')) {
+        const [, id, field] = key.split('.');
+        const control = $('groups').querySelector(`[data-group="${id}"][data-key="${field}"]`);
+        if (control) { control.setAttribute('aria-invalid', 'true'); const card=control.closest('.group'); card?.classList.remove('is-collapsed'); collapsedGroups.delete(Number(id)); card?.querySelector('[data-collapse]')?.setAttribute('aria-expanded','true'); const details=control.closest('details'); if(details) details.open=true; }
+        const label = { count: 'Количество камер', fps: 'Частота кадров', hours: 'Часы записи', activity: 'Доля активности', bitrate: 'Битрейт', scene: 'Сложность сцены', retention: 'Срок группы', audio: 'Аудиопоток' }[field] || 'Параметр';
+        const p = document.createElement('p');
+        p.className = 'field-error group-error';
+        p.textContent = label + ': ' + message;
+        $('group-errors-' + id)?.appendChild(p);
+      } else {
+        const control = key === 'driveSize' && state.mode === 'retention'
+          ? ($('retention-custom-drive-field').hidden ? $('retention-drive-size') : $('retention-custom-drive-size'))
+          : $(key);
+        control?.setAttribute('aria-invalid', 'true');
+        if ($('error-' + key)) $('error-' + key).textContent = message;
+      }
+    }
+  }
+  // Keep archive demand independent of the selected HDD option.
+  function calculateForView(s) {
+    const active = s.raidEnabled === true && s.raid !== 'none';
+    const settings = {...s, fs:active?'0.7':String(C.ordinaryDiskPolicy.fsPct), service:active?'0':'0.002', spare:false, readLoad:'10'};
+    if (s.mode !== 'volume') return C.calculate(settings);
+    // Use the largest supported HDD only to obtain a valid demand calculation
+    // across the full supported range. This is not the displayed recommendation.
+    const maxDisk = C.standardDriveSizesTB.at(-1);
+    const demand = C.calculate({...settings, driveSize:String(maxDisk), preferredDriveCount:undefined});
+    if (!demand.valid) {
+      if (active && settings.raid === '1' && settings.raidLayout === 'single' && Number.isFinite(demand.targetTB)) {
+        const available = C.usableStorageTB(maxDisk, Number(settings.fs), Number(settings.service));
+        demand.raid1CapacityShortfall = true;
+        demand.errors.storage = `Для хранения записей нужно ${volumeText(demand.targetTB)}. В RAID 1 оба диска хранят одинаковые данные. Поэтому из двух дисков по ${nf(maxDisk)} ТБ для видео доступно ${volumeText(available)}. Чтобы сохранить заданный срок, выберите RAID 5, 6 или 10. Если нужен именно RAID 1, сократите срок хранения.`;
+      }
+      return demand;
+    }
+    if (active) {
+      const chosen = C.recommendHdd(demand.targetTB, demand.fsPct, demand.serviceTB, settings.raid, 0, settings.raidLayout, settings.groupWidth);
+      return chosen ? C.calculate({...settings, driveSize:String(chosen.disk)}) : demand;
+    }
+    const hddOptions = C.recommendHddOptions(demand.targetTB, demand.fsPct, demand.serviceTB);
+    if (!hddOptions.length) return {valid:false, errors:{storage:'Не удалось подобрать стандартные HDD для этого объёма.'}};
+    const chosen = hddOptions.find(o => `${o.totalCount}:${o.disk}` === s.hddChoice) || hddOptions[0];
+    const calculated = C.calculate({...settings, driveSize:String(chosen.disk), preferredDriveCount:chosen.activeCount});
+    return {...calculated, hddOptions};
+  }
+  function renderHddOptions(r) {
+    const holder = $('hdd-choice-list');
+    const options = r.hddOptions || [];
+    holder.hidden = state.mode !== 'volume' || options.length < 2;
+    if (holder.hidden) {holder.replaceChildren();return;}
+    holder.innerHTML = options.map(o => {
+      const selected = o.totalCount === r.totalCount && o.disk === r.disk;
+      const key = `${o.totalCount}:${o.disk}`;
+      return `<button type="button" class="hdd-choice${selected?' active':''}" data-hdd-choice="${key}" aria-pressed="${selected}"><strong>${o.totalCount} × ${o.disk} ТБ</strong></button>`;
+    }).join('');
+  }
+  function layoutText(r) {
+    const {groups, small, largeCount, step} = r.layout;
+    const forms = {one:'группа', few:'группы', many:'групп', other:'группы'};
+    const plural = new Intl.PluralRules('ru');
+    const phrase = (n, w) => n + ' ' + forms[plural.select(n)] + ' по ' + w;
+    return (largeCount ? phrase(largeCount,small+step) + ' + ' : '') + phrase(groups-largeCount,small) + ' HDD';
+  }
+  const raidGuideLabels = {"0": "Чередование данных (страйп)", "1": "Зеркалирование (зеркало)", "5": "Поблочное чередование с распределённой чётностью", "6": "Поблочное чередование с двумя контрольными суммами", "10": "Зеркалирование и чередование", "50": "Чередование массивов RAID 5", "60": "Чередование массивов RAID 6"};
+  function updateRaid(result, active) {
+    $('raid-width-field').hidden = state.raidLayout !== 'fixed';
+    $('raid-controls').hidden = !active;
+    $('raid-sizing-note').hidden = state.mode !== 'volume';
+    $('raid-overview').hidden = !active || !result.valid;
+    const guide = $('raid-guide');
+    guide.hidden = !active;
+    if (!active) guide.open = false;
+    $('raid-error').textContent = active && !result.valid && !result.raid1CapacityShortfall
+      ? (result.errors.storage || result.errors.driveCount || result.errors.service || '') : '';
+    const level = state.raid;
+    const layoutHelp = {
+      auto: level === '1' ? 'RAID 1 в этом расчёте объединяет диски в пары.' : 'Калькулятор подбирает группы до 8 дисков с учётом выбранного уровня RAID.',
+      fixed: 'Укажите, сколько дисков входит в каждую группу. Например, 24 диска по 8 в группе образуют 3 группы.',
+      single: 'Все диски входят в одну группу. Выберите этот вариант, если хранилище настроено именно так.'
+    };
+    $('raid-layout-help').textContent = active ? layoutHelp[state.raidLayout] : '';
+    $('raid-layout-preview').textContent = active && result.valid ? 'Получится ' + layoutText(result) + '.' : '';
+    if (!active || !result.valid) return;
+    const raid = C.raids[result.raidType];
+    const protectionLabel = result.raidType === '0' ? 'На защиту данных'
+      : result.raidType === '1' || result.raidType === '10' ? 'На зеркалирование' : 'На чётность';
+    $('raid-config').textContent = state.mode === 'volume'
+      ? `${raid.title} · ${nf(result.totalCount,0)} × ${nf(result.disk)} ТБ` : raid.title;
+    const share = result.raidTB / result.installedTB * 100;
+    $('raid-fill').style.width = share + '%';
+    $('raid-layout-value').textContent = layoutText(result);
+    $('raid-total-row').hidden = state.mode === 'retention';
+    $('raid-total-value').textContent = volumeText(result.installedTB);
+    $('raid-protection-label').textContent = protectionLabel;
+    $('raid-protection-value').textContent = volumeText(result.redundancyTB);
+    $('raid-usable-before-service').textContent = volumeText(result.raidTB) + " · " + nf(share,1) + "%";
+    $('raid-available-value').textContent = volumeText(result.availableTB);
+
+  }
+  function update() {
+    syncPeriod();
+    result = calculateForView(state);
+    const raidActive = state.raidEnabled === true && state.raid !== 'none';
+    for (const button of document.querySelectorAll('[data-storage],[data-level]')) {
+      const pressed = button.dataset.level ? raidActive && state.raid === button.dataset.level : (button.dataset.storage === 'raid') === raidActive;
+      button.setAttribute('aria-pressed',String(pressed));
+    }
+    const single = document.querySelector('[data-setting="raidLayout"] option[value="single"]');
+    single.hidden = single.disabled = ['50','60'].includes(state.raid);
+    $('level-hint').textContent = raidActive ? C.raids[state.raid].title + ' — ' + raidGuideLabels[state.raid].toLowerCase() + '.' : '';
+    updateRaid(result, raidActive);
+    showErrors(result.errors);
+    const valid = result.valid;
+    $('result-valid').hidden = !valid;
+    $('result-invalid').hidden = valid;
+    $('copy-result').disabled = !valid;
+    $('print-result').disabled = !valid;
+    $('share-result').disabled = !valid;
+    $('save-history').disabled = !valid;
+    $('warnings').innerHTML = '';
+    const emptyState = state.groups.length === 0;
+    $('result-card').classList.toggle('is-empty', emptyState);
+    $('invalid-title').textContent = emptyState ? 'Введите данные'
+      : result.raid1CapacityShortfall ? 'Архив не помещается в RAID 1' : 'Уточните параметры';
+    $('start-groups').hidden = !emptyState;
+    $('codec-panel').hidden = emptyState;
+    if (emptyState) $('error-groups').textContent = '';
+    $('overview-panel').hidden = !valid;
+    $('mobile-result').hidden = !valid;
+    const count = state.groups.reduce((n, g) => n + (C.numeric(g.count) || 0), 0);
+    for (const button of document.querySelectorAll('[data-reserve]')) { const active = C.numeric(state.reserve) === Number(button.dataset.reserve); button.classList.toggle('selected', active); button.setAttribute('aria-pressed',String(active)); }
+    $('camera-count').textContent = Number.isInteger(count) ? camerasText(count) : 'Проверьте количество';
+    renderCodecMatrix();
+    const installed = C.numeric(state.driveSize) * C.numeric(state.driveCount);
+    $('installed-preview').textContent = Number.isFinite(installed) ? nf(installed) + ' ТБ' : '—';
+    for (const g of state.groups) {
+      const effective = C.bitrateKbps(g);
+      const suggestedBitrate = C.recommendedBitrateKbps(g);
+      const isManualBitrate = Number.isFinite(effective) && Number.isFinite(suggestedBitrate) && Math.abs(effective - suggestedBitrate) > .00001;
+      $('bitrate-source-' + g.id).textContent = isManualBitrate
+        ? 'Можно ввести вручную'
+        : C.bitrateSource(g) === 'table'
+          ? 'Авто · можно ввести вручную'
+          : 'Оценка · можно ввести вручную';
+      $('summary-' + g.id).textContent = `${camerasText(C.numeric(g.count))} · ${C.resolutionLabels[g.resolution] || g.resolution} · ${g.codec} · ${g.fps} к/с`;
+      const r = valid && result.groupResults.find(item => item.id === g.id);
+      $('group-total-' + g.id).textContent = r ? volumeText(r.dailyTB) + ' / сутки' : '';
+    }
+    if (!valid) {
+      $('invalid-message').textContent = emptyState ? 'Укажите параметры камер.' : (Object.values(result.errors)[0] || 'Проверьте значения в форме.');
+      $('result-chip').textContent = emptyState ? 'Нет камер' : 'Проверьте параметры';
+      return;
+    }
+    const reverse = state.mode === 'retention';
+    $('ordinary-disk-caption').hidden = reverse || raidActive;
+    $('ordinary-disk-value').textContent = `Обычные диски: ${volumeText(result.requiredBeforeFsTB)}`;
+    $('retention-storage-line').hidden = !reverse;
+    $('retention-installed').textContent = `${nf(result.totalCount,0)} × ${nf(result.disk)} ТБ = ${volumeText(result.installedTB)}`;
+    const neededVideoTB = result.targetTB;
+    $('storage-pure').textContent = volumeText(result.videoTB);
+    $('storage-reserve').textContent = volumeText(result.videoTB * result.reserve / 100);
+    $('storage-total').textContent = volumeText(reverse ? result.plannedTB : neededVideoTB);
+    $('storage-daily').textContent = volumeText(result.dailyTB);
+    $('storage-stream').textContent = nf(result.streamMbps) + ' Мбит/с';
+    $('result-chip').textContent = reverse ? camerasText(result.cameras) : result.mixedDays ? 'Разные сроки хранения' : `${nf(C.numeric(state.days),0)} ${dayWord(C.numeric(state.days))} архива`;
+    $('result-label').textContent = reverse ? 'Срок хранения на этих дисках' : result.reserve === 0 ? 'Нужно для видеоархива' : 'Нужно для видеоархива с запасом';
+    if (!reverse && raidActive) $('result-label').textContent = 'Суммарная ёмкость дисков для RAID';
+    const subDay = reverse && result.plannedDays < 1;
+    const primary = reverse ? (subDay ? (result.retentionDays * 24 < 0.1 ? '< 0,1' : nf(Math.floor(result.retentionDays*240)/10,1)) : nf(result.plannedDays, 0)) : volumeNumber(raidActive ? result.installedTB : result.targetTB);
+    $('result-number').textContent = primary;
+    $('result-unit').textContent = reverse ? (subDay ? 'ч' : dayWord(result.plannedDays)) : 'ТБ';
+    $('result-number').classList.toggle('is-volume-number', !reverse);
+    const value = $('result-number').parentElement;
+    value.classList.toggle('small-number', primary.length > 7 && primary.length <= 10);
+    value.classList.toggle('tiny-number', primary.length > 10);
+    $('result-sub').textContent = `Запас ${nf(result.reserve)}%`;
+    $('result-sub').hidden = result.reserve === 0;
+    if (!reverse && raidActive) {
+      $('result-sub').hidden = false;
+      $('result-sub').textContent = (result.reserve ? 'Для видео с запасом ' : 'Для видеозаписей ') + volumeText(result.targetTB);
+    }
+    $('disk-number').closest('.disk-recommendation').hidden = reverse || raidActive;
+    $('disk-number').textContent = `${nf(result.totalCount, 0)} × ${nf(result.disk)} ТБ`;
+    renderHddOptions(result);
+    $('disk-description').textContent = reverse
+      ? `${nf(result.installedTB)} ТБ суммарно`
+      : `Доступно ${volumeText(result.availableTB)} · свободно ${volumeText(Math.max(0,result.availableTB-result.plannedTB))}`;
+    $('mobile-value').textContent = reverse ? durationText(result) : volumeText(raidActive ? result.installedTB : result.targetTB);
+    $('mobile-caption').textContent = 'К результату';
+    renderOverview();
+    for (const warning of (reverse ? result.warnings : [])) {
+      const p = document.createElement('p'); p.className = 'warning'; p.textContent = warning; $('warnings').appendChild(p);
+    }
+  }
+  $('retention-drive-size').addEventListener('change', () => {
+    const selected = $('retention-drive-size').value;
+    $('retention-storage-options').hidden = selected !== 'custom';
+    $('retention-custom-drive-field').hidden = selected !== 'custom';
+    if (selected === 'custom') {
+      $('retention-custom-drive-size').value = state.driveSize;
+      $('retention-custom-drive-size').focus();
+      return;
+    }
+    state.driveSize = selected;
+    $('retention-custom-drive-size').value = selected;
+    changed();
+  });
+  $('raid-more').addEventListener('click', event => {
+    event.preventDefault();
+    $('raid-guide').open = true;
+    const section = $('guide-' + state.raid);
+    $('raid-guide').querySelector('.is-current')?.classList.remove('is-current');
+    section.classList.add('is-current');
+    section.focus({preventScroll:true});
+    section.scrollIntoView({block:'start'});
+  });
+  $('raid-guide').addEventListener('click', event => {
+    if (!event.target.closest('[data-raid-back]')) return;
+    const more = $('raid-more');
+    const target = state.raidEnabled ? more : document.querySelector('[data-storage="raid"]');
+    target.focus({preventScroll:true});
+    target.scrollIntoView({block:'center'});
+  });
+  for (const button of document.querySelectorAll('[data-storage],[data-level]')) {
+    button.addEventListener('click', () => {
+      state.raidEnabled = button.dataset.storage !== 'none';
+      if (button.dataset.level) state.raid = button.dataset.level;
+      if (state.raidEnabled && state.raid === 'none') state.raid = '5';
+      if (['50','60'].includes(state.raid) && state.raidLayout === 'single') state.raidLayout = 'auto';
+      syncControls(); changed();
+    });
+  }
+  function changed(render = false) {
+    clearHash();
+    if (render) renderGroups();
+    update();
+  }
+  function switchMode(mode, focus = false) {
+    if (mode === state.mode || !['volume', 'retention'].includes(mode)) return;
+    if (mode === 'retention' && result?.valid) {
+      state.driveSize = String(result.disk);
+      state.driveCount = String(result.totalCount);
+    }
+    state.mode = mode;
+    clearHash(); syncControls(); renderGroups(); update();
+    if (focus) $('mode-' + mode).focus();
+  }
+  document.addEventListener('input', event => {
+    const el = event.target;
+    if (el.id === 'days' && !el.readOnly) {
+      const number = C.numeric(el.value);
+      const days = number * ({days:1,months:30,years:365}[periodUnit]);
+      state.days = Number.isFinite(days) ? String(Math.round(days)) : '';
+      updatePresets(); changed(); return;
+    }
+    if (el.dataset.setting && el.tagName === 'INPUT' && el.type !== 'checkbox') {
+      state[el.dataset.setting] = el.value;
+      if (el.dataset.setting === 'days') {
+        updatePresets();
+        for (const input of $('groups').querySelectorAll('[data-key="retention"]')) input.placeholder = `Общий (${state.days} дн.)`;
+      }
+
+      changed();
+    } else if (el.dataset.group && el.dataset.key && el.tagName === 'INPUT' && el.type !== 'checkbox') {
+      const g = state.groups.find(g => g.id === Number(el.dataset.group));
+      if (!g) return;
+      g[el.dataset.key] = el.value;
+      changed();
+    }
+  });
+  document.addEventListener('change', event => {
+    const el = event.target;
+
+    if (el.dataset.setting && (el.tagName === 'SELECT' || el.type === 'checkbox')) {
+      const key = el.dataset.setting;
+      state[key] = el.type === 'checkbox' ? el.checked : el.value;
+      changed();
+    } else if (el.dataset.group && el.dataset.key && (el.tagName === 'SELECT' || el.type === 'checkbox')) {
+      const g = state.groups.find(g => g.id === Number(el.dataset.group));
+      if (!g) return;
+      g[el.dataset.key] = el.type === 'checkbox' ? el.checked : el.value;
+      if (['scene', 'codec', 'resolution', 'fps'].includes(el.dataset.key)) {
+        const suggested = C.recommendedBitrateKbps(g);
+        if (Number.isFinite(suggested)) {
+          g.bitrate = String(suggested);
+          const bitrateInput = $('groups').querySelector(`[data-group="${g.id}"][data-key="bitrate"]`);
+          if (bitrateInput) bitrateInput.value = g.bitrate;
+        }
+      }
+      changed(el.dataset.key === 'motion');
+    }
+  });
+  document.addEventListener('click', event => {
+    const unitButton = event.target.closest('[data-period-unit]');
+    if (unitButton) {
+      const nextUnit = unitButton.dataset.periodUnit;
+      if (nextUnit === periodUnit) return;
+      $('days').blur();
+      periodDaysByUnit[periodUnit] = state.days;
+      periodUnit = nextUnit;
+      state.days = periodDaysByUnit[nextUnit];
+      for (const input of $('groups').querySelectorAll('[data-key="retention"]')) input.placeholder = `Общий (${state.days} дн.)`;
+      changed();
+      return;
+    }
+    const button = event.target.closest('button');
+    if (!button) return;
+    if (button.dataset.hddChoice) {
+      if (!result?.valid || state.mode !== 'volume') return;
+      state.hddChoice=button.dataset.hddChoice; changed(); return;
+    }
+    if (button.dataset.jumpGroup) {
+      const group = [...document.querySelectorAll('.group')].find(e => e.querySelector('[data-group="'+button.dataset.jumpGroup+'"]'));
+      if (group) {
+        collapsedGroups.delete(Number(button.dataset.jumpGroup));
+        group.classList.remove('is-collapsed');
+        group.querySelector('[data-collapse]')?.setAttribute('aria-expanded','true');
+        group.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',block:'center'});
+        group.querySelector('.group-name')?.focus({preventScroll:true});
+      }
+      return;
+    }
+    if (button.dataset.historyOpen) { restoreSnapshot(button.dataset.historyOpen); return; }
+    if (button.dataset.historyDelete) {
+      const existing = savedCalculations.find(x => x.id === button.dataset.historyDelete);
+      if (!existing) return;
+      savedCalculations = savedCalculations.filter(x => x.id !== button.dataset.historyDelete);
+      persistHistory(); renderHistory(); toast('Запись истории удалена'); return;
+    }
+    if (button.dataset.collapse) {
+      const id = Number(button.dataset.collapse);
+      collapsedGroups.has(id) ? collapsedGroups.delete(id) : collapsedGroups.add(id);
+      const card = button.closest('.group');
+      card.classList.toggle('is-collapsed', collapsedGroups.has(id));
+      button.setAttribute('aria-expanded', String(!collapsedGroups.has(id)));
+    }
+    if (button.dataset.reserve) {
+      state.reserve = button.dataset.reserve; $('reserve').value = state.reserve; changed();
+    }
+    if (button.dataset.mode) switchMode(button.dataset.mode);
+    if (button.dataset.days) {
+      state.days = button.dataset.days; $('days').blur();
+      for (const input of $('groups').querySelectorAll('[data-key="retention"]')) input.placeholder = `Общий (${state.days} дн.)`;
+      changed();
+    }
+    if (button.dataset.step) {
+      const g = state.groups.find(g => g.id === Number(button.dataset.group));
+      g.count = String(Math.max(1, Math.min(10000, (C.numeric(g.count) || 1) + Number(button.dataset.step))));
+      $('groups').querySelector(`[data-group="${g.id}"][data-key="count"]`).value = g.count; changed();
+    }
+    if (button.dataset.duplicate && state.groups.length < 50) {
+      const g = state.groups.find(g => g.id === Number(button.dataset.duplicate));
+      const newId = Math.max(...state.groups.map(g => g.id)) + 1;
+      state.groups.push({ ...g, id: newId, name: g.name.slice(0, 65) + ' (копия)' });
+      changed(true);
+      $('groups').querySelector(`[data-group="${newId}"][data-key="name"]`).focus();
+    }
+    if (button.dataset.delete && state.groups.length > 1) {
+      undoHistory = undefined;
+      undoState = JSON.parse(JSON.stringify(state));
+      const index = state.groups.findIndex(g => g.id === Number(button.dataset.delete));
+      state.groups.splice(index, 1); changed(true); toast('Группа удалена', true);
+      const focusId = state.groups[Math.min(index, state.groups.length - 1)].id;
+      $('groups').querySelector(`[data-group="${focusId}"][data-key="name"]`).focus();
+    }
+  });
+  for (const button of document.querySelectorAll('[data-mode]')) {
+    button.addEventListener('keydown', event => {
+      if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) {
+        event.preventDefault();
+        switchMode(event.key === 'Home' ? 'volume' : event.key === 'End' ? 'retention' : state.mode === 'volume' ? 'retention' : 'volume', true);
+      }
+    });
+  }
+  function addGroup() {
+    if (state.groups.length >= 50) return;
+    const id = state.groups.length ? Math.max(...state.groups.map(g => g.id)) + 1 : 1;
+    const previous = state.groups.at(-1) || C.defaultGroup(id);
+    state.groups.push({ ...previous, id, name: 'Группа ' + id, count: '1', retention: '' });
+    changed(true);
+    $('groups').querySelector(`[data-group="${id}"][data-key="count"]`)?.focus();
+  }
+  $('add-group').addEventListener('click', addGroup);
+  $('start-groups').addEventListener('click', () => {
+    addGroup();
+    document.querySelector('.cameras-panel').scrollIntoView({behavior:'smooth',block:'start'});
+  });
+
+  function resetCalculation() {
+    undoHistory = undefined;
+    undoState = JSON.parse(JSON.stringify(state));
+    state = {...C.defaults(), groups: []};
+    expandedGroups.clear(); collapsedGroups.clear(); clearHash();
+    $('result-details').open = false;
+    $('codec-panel').open = false;
+    $('overview-sort').value = 'volume-desc';
+    syncControls(); renderGroups(); update();
+    host.scrollIntoView({block:'start',behavior:'instant'});
+    $('mode-volume').focus({preventScroll:true});
+    toast('Расчёт сброшен', true);
+  }
+  $('reset').addEventListener('click', resetCalculation);
+  $('reset-calculation').addEventListener('click', resetCalculation);
+  $('undo').addEventListener('click', () => {
+    if (undoHistory) {
+      const current = savedCalculations;
+      savedCalculations = undoHistory;
+      if (!persistHistory()) { savedCalculations = current; return; }
+      undoHistory = undefined;
+      renderHistory(true);
+      toast('История восстановлена');
+      return;
+    }
+    if (!undoState) return;
+    state = undoState; undoState = undefined; clearHash(); syncControls(); renderGroups(); update(); toast('Изменение отменено');
+  });
+
+  function durationText(r) {
+    if (r.plannedDays >= 1) return `${nf(r.plannedDays,0)} ${nounForm(r.plannedDays, ['полный день', 'полных дня', 'полных дней'])}`;
+    const minutes = Math.floor(r.retentionDays * 1440 + 1e-8);
+    return minutes >= 60 ? `${Math.floor(minutes/60)} ч ${minutes%60} мин` : minutes >= 1 ? `${minutes} мин` : 'менее минуты';
+  }
+  let codecGroupId = null;
+  $('codec-panel').addEventListener('toggle', event => {
+    if (!event.currentTarget.open) return;
+    codecGroupId = state.groups.length > 1 ? 'all' : null;
+    renderCodecMatrix();
+  });
+  function renderCodecMatrix() {
+    const context = $('codec-context');
+    let picker = $('codec-group-buttons');
+    if (!picker) {
+      picker = document.createElement('div');
+      picker.id = 'codec-group-buttons';
+      picker.className = 'presets';
+      picker.style.cssText = 'display:flex;flex-wrap:wrap;gap:7px;margin:14px 0;';
+      picker.setAttribute('role','group');
+      picker.setAttribute('aria-label','Группы для рекомендаций');
+      picker.addEventListener('click', event => {
+        const button = event.target.closest('[data-codec-group]');
+        if (!button) return;
+        codecGroupId = button.dataset.codecGroup;
+        renderCodecMatrix();
+      });
+      context.before(picker);
+    }
+    const first = state.groups.find(g => String(g.id) === codecGroupId) || state.groups[0];
+    if (codecGroupId !== 'all' || state.groups.length < 2) codecGroupId = first ? String(first.id) : null;
+    const buttons = state.groups.map((g,i) => ({id:String(g.id), name:g.name || 'Группа ' + (i+1)}));
+    if (state.groups.length > 1) buttons.push({id:'all',name:'Все группы'});
+    picker.innerHTML = buttons.map(g => `<button type="button" data-codec-group="${esc(g.id)}" aria-pressed="${codecGroupId === g.id}" class="${codecGroupId === g.id ? 'selected' : ''}" style="height:auto;min-height:36px;padding:7px 13px;max-width:100%;overflow-wrap:anywhere">${esc(g.name)}</button>`).join('');
+    if (!first) {
+      context.textContent = 'Добавьте группу камер, чтобы увидеть рекомендации.';
+      $('codec-rows').innerHTML = '';
+      return;
+    }
+    const all = codecGroupId === 'all';
+    context.innerHTML = all
+      ? 'Все группы'
+      : `<strong>${esc(first.name || 'Группа')}</strong>: ${esc(C.resolutionLabels[first.resolution] || first.resolution)}, ${esc(first.fps)} к/с`;
+    $('codec-rows').innerHTML = (all ? state.groups : [first]).map(group => {
+      const heading = all ? `<tr><th colspan="4" scope="rowgroup" style="text-align:left;background:#edf3fa;color:#094085;padding:12px"><strong>${esc(group.name || 'Группа')}</strong> · ${esc(C.resolutionLabels[group.resolution] || group.resolution)} · ${esc(group.fps)} к/с</th></tr>` : '';
+      return heading + Object.keys(C.codecs).map(codec => {
+        const vals = ['low','medium','high'].map(scene => C.recommendedBitrateKbps({...group, codec, scene}));
+        const selected = codec === group.codec ? ' class="selected-codec"' : '';
+        return `<tr${selected}><td><strong>${esc(codec)}</strong></td>${vals.map((v,i)=>`<td title="${C.bitrateSource({...group,codec,scene:['low','medium','high'][i]})==='table' ? 'Значение из таблицы' : 'Приближённая оценка'}">${Number.isFinite(v) ? nf(v,0)+(C.bitrateSource({...group,codec,scene:['low','medium','high'][i]})==='table' ? '' : ' *') : '—'}</td>`).join('')}</tr>`;
+      }).join('');
+    }).join('<tr class="codec-group-gap" aria-hidden="true"><td colspan="4"></td></tr>');
+  }
+  function overviewRows() {
+    if (!result?.valid) return [];
+    // Use the same effective retention as the result, including the floor to whole days
+    // in the reverse mode. Group sums must equal the displayed video volume.
+    const effectiveDays = result.plannedDays < 1 ? result.retentionDays : result.plannedDays;
+    return result.groupResults.map(r => {
+      const group = state.groups.find(g => g.id === r.id);
+      const archiveTB = state.mode === 'retention' ? r.dailyTB * effectiveDays : r.archiveTB;
+      const plannedArchiveTB = archiveTB * (1 + result.reserve / 100);
+      return {...r, group, baseArchiveTB: archiveTB, archiveTB: plannedArchiveTB, retention:state.mode==='retention' ? effectiveDays : r.days,
+        share:result.plannedTB > 0 ? plannedArchiveTB / result.plannedTB * 100 : 0};
+    });
+  }
+  function sortedOverviewRows() {
+    const rows = overviewRows();
+    const mode = $('overview-sort').value;
+    return rows.sort((a,b) => mode === 'order' ? a.index - b.index
+      : (mode === 'volume-asc' ? a.archiveTB - b.archiveTB : b.archiveTB - a.archiveTB) || a.index - b.index);
+  }
+  function renderOverview() {
+    if (!result?.valid) return;
+    const rows = sortedOverviewRows();
+    $('overview-rows').innerHTML = rows.map(r => {
+      const g = r.group;
+      const resolution = C.resolutionLabels[g.resolution] || g.resolution;
+      const activity = g.motion ? ` · движение ${nf(r.activity * 100,0)}%` : '';
+      const details = `${g.codec} · ${nf(C.numeric(g.fps),1)} FPS · ${resolution}${activity}`;
+      return `<tr><th scope="row"><button type="button" class="table-group-jump" data-jump-group="${r.id}" title="Изменить параметры группы">${esc(r.name)}</button></th><td>${nf(r.count,0)}</td><td><span class="overview-camera">${esc(g.codec)} · ${nf(C.numeric(g.fps),1)} FPS</span><small title="${esc(details)}">${esc(resolution)}<br>${nf(r.bitrateKbps,0)} кбит/с/кам.${activity ? '<br>'+esc('Движение '+nf(r.activity*100,0)+'%') : ''}</small></td><td>${nf(r.fullMbps)} Мбит/с</td><td>${volumeText(r.dailyTB)}</td><td>${nf(r.retention, r.retention < 1 ? 2 : 0)} дн.</td><td class="overview-archive"><strong>${volumeText(r.archiveTB)}</strong>${result.reserve > 0 ? `<small>Без запаса: ${volumeText(r.baseArchiveTB)}</small>` : ''}</td><td><div class="overview-share"><strong>${nf(r.share,1)}%</strong><span class="overview-share-track" role="img" aria-label="${nf(r.share,1)}% объёма архива"><i style="width:${Math.max(0,Math.min(100,r.share))}%"></i></span></div></td></tr>`;
+    }).join('');
+    $('overview-total-cameras').textContent = nf(result.cameras,0);
+    $('overview-total-stream').textContent = nf(result.streamMbps) + ' Мбит/с';
+    $('overview-total-daily').textContent = volumeText(result.dailyTB);
+    $('overview-total-volume').innerHTML = `<strong>${volumeText(result.plannedTB)}</strong>${result.reserve > 0 ? `<small>Без запаса: ${volumeText(result.videoTB)}</small>` : ''}`;
+    $('overview-archive-heading').textContent = result.reserve > 0 ? `Архив +${nf(result.reserve)}%` : 'Архив';
+    $('overview-summary').textContent = `${rows.length} ${rows.length===1 ? 'группа' : rows.length>=2&&rows.length<=4 ? 'группы' : 'групп'} · ${camerasText(result.cameras)}${result.reserve > 0 ? ` · запас ${nf(result.reserve)}%` : ''}`;
+    const biggest = [...rows].sort((a,b)=>b.archiveTB - a.archiveTB)[0];
+    $('overview-leader').hidden = rows.length < 2;
+    if (biggest && rows.length > 1) $('overview-leader').textContent = `Больше всего места: ${biggest.name} — ${nf(biggest.share,1)}%`;
+    $('overview-caption').textContent = result.reserve > 0
+      ? `В столбце «Архив» показан объём с запасом ${nf(result.reserve)}%. Ниже — без запаса. Общая сумма совпадает с объёмом видеоархива в правой панели. Суточная запись и поток от запаса не меняются.`
+      : 'В столбце «Архив» показан объём видеозаписей без запаса. Доля — процент от общего объёма.';
+  }
+  $('overview-sort').addEventListener('change', renderOverview);
+  $('export-overview').addEventListener('click', () => {
+    if (!result?.valid) return;
+    const data = [['Группа','Камер','Разрешение','Кодек','FPS','Сцена','Битрейт на камеру (кбит/с)','Доля активности (%)','Поток группы (Мбит/с)','В сутки (ТБ)','Срок (дней)','Архив без запаса (ТБ)','Запас (%)','Архив с запасом (ТБ)','Доля архива (%)']];
+    for (const r of sortedOverviewRows()) {
+      const g=r.group;
+      data.push([r.name,r.count,C.resolutionLabels[g.resolution]||g.resolution,g.codec,g.fps,C.scenes[r.scene].label,r.bitrateKbps,r.activity*100,r.fullMbps,r.dailyTB,r.retention,r.baseArchiveTB,result.reserve,r.archiveTB,r.share]);
+    }
+    data.push(['ИТОГО',result.cameras,'','','','','','',result.streamMbps,result.dailyTB,'',result.videoTB,result.reserve,result.plannedTB,100]);
+    const cell = value => '"' + String(typeof value === 'number' ? String(value).replace('.',',') : (value ?? '')).replaceAll('"','""') + '"';
+    const csv = '\uFEFF' + data.map(row=>row.map(cell).join(';')).join('\r\n');
+    const url = URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
+    const a = document.createElement('a'); a.href=url; a.download='tekuschiy-raschet-po-gruppam.csv';
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url),1000);
+    toast('Таблица групп сохранена в CSV');
+  });
+  function loadHistory() {
+    try {
+      const items = JSON.parse(localStorage.getItem(historyKey) || '[]');
+      if (!Array.isArray(items)) return [];
+      return items.slice(0,40).filter(x => x && typeof x.id === 'string' && Number.isFinite(x.at) && x.at >= 0 && x.at < 8640000000000000 && x.state && typeof x.state === 'object')
+        .map(x => {try {return {id:x.id.slice(0,80), at:x.at, state:sanitize(x.state)}} catch{return null}})
+        .filter(Boolean);
+    } catch { return []; }
+  }
+  function persistHistory() {
+    try { localStorage.setItem(historyKey, JSON.stringify(savedCalculations)); return true; }
+    catch { toast('Не удалось записать историю в браузере'); return false; }
+  }
+  function historyCountText(n) {
+    const m = n % 100, k = n % 10;
+    return `${nf(n,0)} ${m >= 11 && m <= 14 ? 'расчётов' : k === 1 ? 'расчёт' : k >= 2 && k <= 4 ? 'расчёта' : 'расчётов'}`;
+  }
+  function renderHistory(animate = false) {
+    const panel = $('history-panel');
+    const oldHeight = panel.getBoundingClientRect().height;
+    historyAnimation?.cancel(); historyAnimation = undefined;
+    panel.style.height = ''; panel.style.overflow = '';
+    const smooth = animate && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (smooth) { panel.style.height = oldHeight + 'px'; panel.style.overflow = 'hidden'; }
+    $('history-panel').classList.toggle('is-empty', savedCalculations.length === 0);
+    $('history-count').textContent = historyCountText(savedCalculations.length);
+    $('history-empty').hidden = savedCalculations.length > 0;
+    $('history-scroll').hidden = savedCalculations.length === 0;
+    $('clear-history').disabled = savedCalculations.length === 0;
+    $('export-history').disabled = savedCalculations.length === 0;
+    $('history-rows').innerHTML = savedCalculations.map(entry => {
+      const r = calculateForView(entry.state);
+      const date = new Intl.DateTimeFormat('ru-RU',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}).format(new Date(entry.at));
+      const cameras = r.valid ? nf(r.cameras,0) : '—';
+      const mode = entry.state.mode === 'volume' ? `${entry.state.days} дн.` : 'По ёмкости';
+      const calculated = r.valid ? (entry.state.mode === 'volume' ? volumeText(r.targetTB) : `${nf(r.plannedDays,0)} дн.`) : 'Нужно уточнить';
+      const project = entry.state.project.trim() || `Расчёт ${date}`;
+      return `<tr><td class="history-date">${esc(date)}</td><td><strong>${esc(project)}</strong><small>${r.valid ? (entry.state.mode === 'volume' ? `HDD: ${nf(r.totalCount,0)} × ${nf(r.disk)} ТБ · запас ${nf(r.reserve)}%` : `${nf(r.totalCount,0)} × ${nf(r.disk)} ТБ`) : 'Настройки сохранены'}</small></td><td>${cameras}</td><td>${esc(mode)}</td><td><strong>${calculated}</strong></td><td><div class="history-actions"><button type="button" data-history-open="${esc(entry.id)}" aria-label="Загрузить расчёт">Открыть</button><button type="button" data-history-delete="${esc(entry.id)}" class="history-delete" aria-label="Удалить расчёт">Удалить</button></div></td></tr>`;
+    }).join('');
+    if (smooth) {
+      const css = getComputedStyle(panel);
+      const nextHeight = $('history-body').getBoundingClientRect().height + parseFloat(css.paddingTop) + parseFloat(css.paddingBottom) + parseFloat(css.borderTopWidth) + parseFloat(css.borderBottomWidth);
+      panel.style.height = nextHeight + 'px';
+      const animation = panel.animate([{height:oldHeight + 'px'},{height:nextHeight + 'px'}], {duration:260,easing:'cubic-bezier(.2,.7,.2,1)'});
+      historyAnimation = animation;
+      animation.finished.then(() => {
+        if (historyAnimation !== animation) return;
+        panel.style.height = ''; panel.style.overflow = ''; historyAnimation = undefined;
+      }).catch(() => {});
+      $(savedCalculations.length ? 'history-scroll' : 'history-empty').animate([{opacity:0,transform:'translateY(4px)'},{opacity:1,transform:'translateY(0)'}], {duration:220,easing:'ease-out'});
+    }
+  }
+  function snapshotCurrent() {
+    if (!result?.valid) { toast('Заполните параметры для сохранения'); return; }
+    const snapshot = JSON.parse(JSON.stringify(state));
+    const at = Date.now();
+    savedCalculations.unshift({id: `${at}-${Math.random().toString(36).slice(2,10)}`, at, state:snapshot});
+    if (savedCalculations.length > 40) savedCalculations.length = 40;
+    if (persistHistory()) { renderHistory(); toast('Расчёт сохранён в историю'); }
+    else { savedCalculations.shift(); renderHistory(); }
+  }
+  function restoreSnapshot(id) {
+    const found = savedCalculations.find(x => x.id === id);
+    if (!found) return;
+    undoHistory = undefined;
+    undoState = JSON.parse(JSON.stringify(state));
+    state = sanitize(found.state);
+    expandedGroups.clear(); collapsedGroups.clear(); clearHash();
+    syncControls(); renderGroups(); update();
+    host.scrollIntoView({block:'start',behavior:'instant'});
+    toast('Расчёт восстановлен из истории',true);
+  }
+  function reportText() {
+    if (!result.valid) return '';
+    const reverse = state.mode === 'retention';
+    const lines = ['РАСЧЁТ ВИДЕОАРХИВА', ...(state.project.trim() ? ['Объект: '+state.project.trim()] : []), '', `Камер: ${nf(result.cameras, 0)}`];
+    lines.push(reverse ? `Срок хранения: ${durationText(result)} (с запасом ${nf(result.reserve)}%)`
+      : result.mixedDays ? 'Срок хранения: индивидуально для групп' : `Срок хранения: ${state.days} ${dayWord(C.numeric(state.days))}`);
+    lines.push(`Время записи: ${nf(C.numeric(state.hours))} ч/сутки для всех групп`);
+    lines.push(`Видео без запаса: ${volumeText(result.videoTB)}`,
+      `Запас: ${nf(result.reserve)}%`,
+      `Объём видео с запасом: ${volumeText(result.plannedTB)}`);
+    if (reverse) lines.push(`Установлено HDD: ${nf(result.totalCount,0)} × ${nf(result.disk)} ТБ`,
+      `Доступно для записи: ${volumeText(result.availableTB)}`,
+      `Расчётный срок: ${nf(result.retentionDays,4)} дня; основной результат округлён вниз до полного срока.`);
+    else lines.push(
+      result.raidActive ? `Уровень массива: ${C.raids[result.raidType].title}` : `Обычные диски: ${volumeText(result.requiredBeforeFsTB)}`,
+      `Рекомендуемые HDD: ${nf(result.totalCount,0)} × ${nf(result.disk)} ТБ`,
+      `Доступно для записи: ${volumeText(result.availableTB)}`,
+      `Свободно после записи: ${volumeText(Math.max(0,result.availableTB-result.plannedTB))}`);
+    if (result.raidActive) lines.push('Группы × диски: ' + layoutText(result));
+    lines.push(`Запись в сутки: ${volumeText(result.dailyTB)}`,
+      `Поток при записи всех камер: ${nf(result.streamMbps)} Мбит/с`, '', 'ГРУППЫ КАМЕР');
+    for (const r of result.groupResults) {
+      const g = state.groups.find(g => g.id === r.id);
+      lines.push(`${r.name}: ${r.count} камер, ${C.resolutionLabels[g.resolution] || g.resolution}, ${g.codec}, ${g.fps} к/с; сцена ${C.scenes[r.scene].label}; видеобитрейт ${nf(r.bitrateKbps,3)} кбит/с/камера; аудио ${nf(r.audio)} кбит/с/камера; ${nf(r.hours)} ч/сутки; ${g.motion ? 'активность ' + nf(r.activity * 100) + '%' : 'непрерывно'}${reverse ? '' : '; ' + r.days + ' дней'}.`);
+    }
+
+    if (result.warnings.length) lines.push('', 'ПРОВЕРЬТЕ: ' + result.warnings.join(' '));
+    lines.push('', 'Рекомендуемый битрейт: табличное значение для поддерживаемых сочетаний, приближённая оценка для остальных. Битрейт уже включает сцену, повторно не корректируется. Ручной ввод — строго в кбит/с: 32 = 32 кбит/с, 4096 = 4096 кбит/с.',
+      '1 ТБ = 10¹² байт. Сеть: без транспортных накладных расходов.');
+    return lines.join('\n');
+  }
+  async function copyText(text, success) {
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error('clipboard unavailable');
+      await navigator.clipboard.writeText(text); toast(success);
+    } catch {
+      $('copy-text').value = text;
+      $('copy-dialog').showModal();
+      $('copy-text').focus(); $('copy-text').select();
+    }
+  }
+  $('save-history').addEventListener('click',snapshotCurrent);
+  $('export-history').addEventListener('click', () => {
+    if (!savedCalculations.length) return;
+    const rows = [['Дата','Объект','Камер','Режим','Результат, ТБ или дней','Группа','Количество в группе','Кодек','Разрешение, Мп','FPS','Сцена','Битрейт, кбит/с']];
+    for (const entry of savedCalculations) {
+      const r = calculateForView(entry.state);
+      if (!r.valid) continue;
+      const date = new Intl.DateTimeFormat('ru-RU',{dateStyle:'short',timeStyle:'short'}).format(new Date(entry.at));
+      for (const groupResult of r.groupResults) {
+        const g = entry.state.groups.find(x => x.id === groupResult.id);
+        rows.push([date,entry.state.project,r.cameras,entry.state.mode === 'volume' ? 'По сроку' : 'По ёмкости',
+          entry.state.mode === 'volume' ? r.targetTB.toFixed(3) : r.plannedDays,
+          g.name,g.count,g.codec,g.resolution,g.fps,C.scenes[g.scene].label,groupResult.bitrateKbps]);
+      }
+    }
+    const cell = v => '"'+String(v ?? '').replaceAll('"','""')+'"';
+    const csv = '\uFEFF' + rows.map(row => row.map(cell).join(';')).join('\r\n');
+    const url = URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
+    const link = document.createElement('a'); link.href=url; link.download='istoriya-videoarhiva.csv';
+    document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+    toast('История экспортирована в CSV');
+  });
+  $('clear-history').addEventListener('click', () => {
+    if (!savedCalculations.length) return;
+    $('clear-history-count').textContent = historyCountText(savedCalculations.length);
+    $('clear-history-dialog').showModal();
+  });
+  for (const id of ['close-clear-history', 'cancel-clear-history']) {
+    $(id).addEventListener('click', () => $('clear-history-dialog').close());
+  }
+  $('clear-history-dialog').addEventListener('click', event => {
+    const dialog = $('clear-history-dialog');
+    if (event.target !== dialog) return;
+    const r = dialog.getBoundingClientRect();
+    if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) dialog.close();
+  });
+  $('confirm-clear-history').addEventListener('click', () => {
+    $('clear-history-dialog').close();
+    if (!savedCalculations.length) return;
+    const previous = savedCalculations;
+    savedCalculations = [];
+    if (!persistHistory()) { savedCalculations = previous; return; }
+    undoState = undefined; undoHistory = previous;
+    renderHistory(true);
+    $('history-title').focus({preventScroll:true});
+    toast('История очищена', true);
+  });
+  $('copy-result').addEventListener('click', () => { if (result.valid) copyText(reportText(), 'Расчёт скопирован'); });
+  $('share-result').addEventListener('click', () => {
+    if (!result.valid) return;
+    const bytes = new TextEncoder().encode(JSON.stringify(state));
+    const encoded = btoa(Array.from(bytes, b => String.fromCharCode(b)).join(''));
+    const url = location.origin + location.pathname + '#dssl-archive=' + encodeURIComponent(encoded);
+    history.replaceState(null, '', url);
+    copyText(url, 'Ссылка на расчёт скопирована');
+  });
+  $('print-result').addEventListener('click', () => {
+    if (!result.valid) return;
+    const rows = result.groupResults.map(r => {
+      const g = state.groups.find(g => g.id === r.id);
+      return `<tr><td>${esc(r.name)}</td><td>${r.count}</td><td>${esc(C.resolutionLabels[g.resolution] || g.resolution)}<br>${esc(g.codec)} / ${esc(g.fps)} к/с</td><td>${nf(r.bitrateKbps,3)} кбит/с<br>Сцена: ${C.scenes[r.scene].label}</td><td>${nf(r.hours)} ч/сутки<br>${g.motion ? nf(r.activity * 100) + '% активности' : 'Непрерывно'}</td><td>${state.mode === 'retention' ? durationText(result) : r.days}</td></tr>`;
+    }).join('');
+    $('print-report').innerHTML = `<h1>Расчёт видеоархива</h1><p>${new Intl.DateTimeFormat('ru-RU', { dateStyle: 'long' }).format(new Date())}</p><pre>${esc(reportText().split('ГРУППЫ КАМЕР')[0])}</pre><h2>Параметры групп</h2><table><thead><tr><th>Группа</th><th>Камер</th><th>Видеопоток</th><th>Битрейт / камера</th><th>Запись</th><th>Срок</th></tr></thead><tbody>${rows}</tbody></table>`;
+    printReport($('print-report').innerHTML);
+  });
+  $('mobile-result').addEventListener('click', () => { $('result-card').scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',block:'start'}); });
+  if ('IntersectionObserver' in window) {
+    const resultObserver = new IntersectionObserver(([entry]) => {
+      $('mobile-result').classList.toggle('is-result-visible', entry.isIntersecting && entry.intersectionRatio >= .2);
+    }, {threshold: [0, .2]});
+    resultObserver.observe($('result-card'));
+    cleanup.push(() => resultObserver.disconnect());
+  }
+  $('close-dialog').addEventListener('click', () => $('copy-dialog').close());
+  $('copy-dialog').addEventListener('click', event => { if (event.target === $('copy-dialog')) $('copy-dialog').close(); });
+  listenWindow('hashchange', () => {
+    try {
+      const shared = decodeHash();
+      if (shared) { state = shared; expandedGroups.clear(); collapsedGroups.clear(); syncControls(); renderGroups(); update(); toast('Расчёт загружен из ссылки'); }
+    } catch { toast('Не удалось прочитать расчёт из ссылки'); }
+  });
+  // Каждый обычный вход открывает пустой калькулятор. Сохранённые проекты
+  // доступны отдельно через историю. Ссылка с параметрами — явное исключение.
+  try {
+    const shared = decodeHash();
+    if (shared) state = shared;
+  } catch { toast('Не удалось прочитать расчёт из ссылки'); }
+  
+  if (initialState) state = sanitize(initialState);
+  savedCalculations = loadHistory();
+  syncControls(); renderGroups(); update(); renderHistory();
+
+  return {
+    getState: () => JSON.parse(JSON.stringify(state)),
+    getResult: () => JSON.parse(JSON.stringify(result)),
+    load: raw => {
+      state = sanitize(raw); expandedGroups.clear(); collapsedGroups.clear();
+      clearHash(); syncControls(); renderGroups(); update();
+    },
+    dispose: () => {
+      clearTimeout(toastTimer); clearTimeout(toastHideTimer);
+      historyAnimation?.cancel();
+      for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
+      for (const element of document.querySelectorAll('*')) for (const animation of element.getAnimations()) animation.cancel();
+    }
+  };
+
+  }
+  function followResultPanel(headerSelector) {
+    const workspace = root.querySelector('.workspace');
+    const column = root.querySelector('.results-column');
+    const card = root.querySelector('#result-card');
+    const headers = [...nativeDocument.querySelectorAll(headerSelector)];
+    let frame = 0;
+
+    column.setAttribute('data-scroll-follow', '');
+    function schedule() {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        const bounds = workspace.getBoundingClientRect();
+        const columnBounds = column.getBoundingClientRect();
+        const cardBounds = card.getBoundingClientRect();
+        let headerBottom = 0;
+        for (const header of headers) {
+          const position = getComputedStyle(header).position;
+          const rect = header.getBoundingClientRect();
+          if ((position === 'fixed' || position === 'sticky') && rect.top <= 1 &&
+              rect.bottom > headerBottom && rect.left < cardBounds.right && rect.right > cardBounds.left) {
+            headerBottom = rect.bottom;
+          }
+        }
+        const stripeOffset = cardBounds.top - columnBounds.top;
+        const maxOffset = Math.max(0, bounds.height - columnBounds.height);
+        const offset = Math.max(0, Math.min(headerBottom + 8 - bounds.top - stripeOffset, maxOffset));
+        column.style.setProperty('--result-offset', `${offset}px`);
+      });
+    }
+    listenWindow('scroll', schedule, {passive:true});
+    listenWindow('resize', schedule);
+    if ('ResizeObserver' in window) {
+      const observer = new ResizeObserver(schedule);
+      observer.observe(workspace);
+      observer.observe(column);
+      headers.forEach(header => observer.observe(header));
+      cleanup.push(() => observer.disconnect());
+    }
+    cleanup.push(() => cancelAnimationFrame(frame));
+    schedule();
+  }
+  let app;
+  let restored = false;
+  function restore({scroll=true}={}) {
+    if (restored) return;
+    restored = true;
+    app?.dispose(); controller.abort();
+    cleanup.forEach(dispose => dispose());
+    host.remove();
+    savedAttributes.forEach(({element,hidden,style}) => {
+      if(hidden===null) element.removeAttribute('hidden'); else element.setAttribute('hidden',hidden);
+      if(style===null) element.removeAttribute('style'); else element.setAttribute('style',style);
+    });
+    if (location.hash.startsWith('#dssl-archive=') && location.hash !== originalHash) {
+      history.replaceState(null,'',location.pathname+location.search+originalHash);
+    }
+    if (window.DSSLArchiveDemo?.host === host) delete window.DSSLArchiveDemo;
+    if (scroll) original.scrollIntoView({block:'start',behavior:'smooth'});
+  }
+  try {
+    original.before(host);
+    hiddenElements.forEach(element => {element.hidden=true;element.style.setProperty('display','none','important');});
+    const hideScrollToTop = nativeDocument.createElement('style');
+    hideScrollToTop.textContent = '#scrollToTop.scroll-to-top { display: none !important; }';
+    nativeDocument.head.append(hideScrollToTop);
+    cleanup.push(() => hideScrollToTop.remove());
+    app = mount();
+    followResultPanel('nav.js-menu');
+    scope.getElementById('restore-original').addEventListener('click',() => restore(),{signal:controller.signal});
+    const loadExample = () => app.load({...C.defaults(), project:'',groups:[{...C.defaultGroup(),count:'1',resolution:'r94197',fps:'25',codec:'H.264',scene:'medium',bitrate:'1920'}]});
+    scope.getElementById('load-example').addEventListener('click',loadExample,{signal:controller.signal});
+    if ('IntersectionObserver' in window) {
+      const observer = new IntersectionObserver(([entry]) => host.toggleAttribute('data-in-view',entry.isIntersecting));
+      observer.observe(host); cleanup.push(() => observer.disconnect());
+    } else host.setAttribute('data-in-view','');
+    window.DSSLArchiveDemo = {version,baselineSha256:'abced4d49369f3a54b98b845d0ae6b35cb2363cee5e54be17ccd2cc3e487aeff',host,restore,getState:app.getState,getResult:app.getResult,loadExample};
+    console.info('Калькулятор видеоархива: демоверсия готова.');
+    // Standalone page keeps its introductory heading visible on load.
+  } catch(error) {
+    restore({scroll:false});
+    original.textContent = 'Не удалось загрузить калькулятор. Обновите страницу или откройте её в современном браузере.';
+    console.error('Ошибка запуска калькулятора',error);
+  }
+})();
+</script></body></html>
