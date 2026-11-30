@@ -13,7 +13,6 @@
 <main class="page"><div class="intro"><div><p class="eyebrow">NEW CALC DSSL</p><h1>Калькулятор видеоархива</h1><p class="subtitle">Рассчитайте объём архива, срок хранения и необходимую ёмкость дисков.</p></div><a class="original-link" href="https://www.dssl.ru/integratoram/trassir-calc/" target="_blank" rel="noopener noreferrer">Калькулятор на dssl.ru</a></div>
 <div id="calculator-placeholder" role="status">Загрузка калькулятора…</div>
 <noscript>Для работы калькулятора включите JavaScript в браузере.</noscript>
-<footer>Демонстрационная версия · Основа: Console v1.0.6 · Не является официальным сервисом DSSL</footer>
 </main><script>/*
  * DSSL — калькулятор видеоархива, демонстрация в Console v1.0.6.
  * Страница: https://www.dssl.ru/integratoram/trassir-calc/
@@ -143,7 +142,10 @@
       return cap && {...cap, groups:1, small:count, largeCount:0, step:1};
     }
     const fixed = layout === 'fixed';
-    const limit = fixed ? Number(width) : raid === '1' ? 2 : 8;
+    // UltraStation US-S: 36 working HDD in RAID 5 are arranged as 4 groups of 9.
+    // Keep other RAID levels, manual layouts and other disk counts unchanged.
+    const autoLimit = raid === '1' ? 2 : raid === '5' && count === 36 ? 9 : 8;
+    const limit = fixed ? Number(width) : autoLimit;
     if (!Number.isInteger(limit) || limit < 1 || (fixed && count % limit)) return null;
     const groups = Math.ceil(count / limit);
     const step = raid === '10' ? 2 : 1;
@@ -716,12 +718,20 @@
       ? (result.errors.storage || result.errors.driveCount || result.errors.service || '') : '';
     const level = state.raid;
     const layoutHelp = {
-      auto: level === '1' ? 'RAID 1 в этом расчёте объединяет диски в пары.' : 'Калькулятор подбирает группы до 8 дисков с учётом выбранного уровня RAID.',
+      auto: {
+        '0': 'Авто формирует группы по 2–8 дисков.',
+        '1': 'Авто объединяет диски в зеркальные пары.',
+        '5': 'Авто формирует группы по 3–8 дисков. Для 36 рабочих дисков — 4 группы по 9.',
+        '6': 'Авто формирует группы по 4–8 дисков.',
+        '10': 'Авто формирует группы по 4, 6 или 8 дисков.',
+        '50': 'Авто подбирает минимум две равные группы RAID 5 по 3–8 дисков.',
+        '60': 'Авто подбирает минимум две равные группы RAID 6 по 4–8 дисков.'
+      }[level],
       fixed: 'Укажите, сколько дисков входит в каждую группу. Например, 24 диска по 8 в группе образуют 3 группы.',
       single: 'Все диски входят в одну группу. Выберите этот вариант, если хранилище настроено именно так.'
     };
     $('raid-layout-help').textContent = active ? layoutHelp[state.raidLayout] : '';
-    $('raid-layout-preview').textContent = active && result.valid ? 'Получится ' + layoutText(result) + '.' : '';
+    $('raid-layout-preview').textContent = active && result.valid ? (state.raidLayout === 'auto' ? 'Авто · ' : 'Разбивка · ') + layoutText(result) : '';
     if (!active || !result.valid) return;
     const raid = C.raids[result.raidType];
     const protectionLabel = result.raidType === '0' ? 'На защиту данных'
